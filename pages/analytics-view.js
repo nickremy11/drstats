@@ -3,7 +3,8 @@
 //   Dr. Stats (pages/index.html)  passes full: true, which adds the season picker
 //                                 and the stat filters; the page draws the tabs
 //   League Analyzer → Analytics   the compact version, with its own tab pills
-// A new stat view is one entry in LAV_TABS; both hosts pick it up.
+// A new stat view is one entry in LAV_TABS; both hosts pick it up. Dr. Stats adds
+// split-view.js on top, which the analyzer doesn't load.
 const LAV = {
   mount: null, full: false, isBaseline: false, leagueId: null, onState: null, view: null, conds: null, scoring: null, rosterPositions: null, teams: 12, season: null, myPids: null,
   tab: 'value', mode: 'war', pos: 'ALL', q: '', limit: 50, sort: 'war', dir: -1, dPos: 'QB', dSort: 'adj', dDir: 1,
@@ -11,7 +12,8 @@ const LAV = {
 };
 try { if (localStorage.getItem('la_mode') === 'warS') LAV.mode = 'warS'; } catch (_) {}
 
-// `mode`: whether the week by week / season-long switch applies.
+// `mode`: whether the week by week / season-long switch applies. `own`: the tab has
+// its own seasons, so the shared bar is hidden. `url` / `read`: its part of the URL.
 const LAV_TABS = [
   { key: 'value', label: 'Position value', mode: true, draw: () => lavValueHtml() },
   { key: 'players', label: 'Players', mode: true, draw: () => lavPlayersHtml(), after: () => lavRows() },
@@ -84,7 +86,7 @@ function laDraw() {
   const w = LAV.res.weeks, pill = (on, call, label, tip = '') => `<button class="lm-pill${on ? ' active' : ''}" onclick="${call}"${tip ? ` title="${esc(tip)}"` : ''}>${label}</button>`;
   const { mode } = lavTab(), years = [];
   for (let y = LAV.latest; y >= LA_FIRST_SEASON; y--) years.push(`<option value="${y}"${y === LAV.res.season ? ' selected' : ''}>${y}</option>`);
-  el.innerHTML = `<div class="la-bar">
+  el.innerHTML = lavTab().own ? '<div id="la-body"></div>' : `<div class="la-bar">
       ${LAV.full ? `<label class="la-season">Season <select class="mrg-select" onchange="laSeason(+this.value)">${years.join('')}</select></label>`
         : `<div class="la-pills">${LAV_TABS.map(t => pill(LAV.tab === t.key, `laSet('tab','${t.key}')`, t.label)).join('')}</div>`}
       ${!mode ? '' : `<div class="la-pills">

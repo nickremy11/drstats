@@ -12,7 +12,7 @@ const helper = path.join(__dirname, '..', '..', 'sleeper-helper', 'pages');
 const src = [[helper, 'shared-core.js'], [helper, 'shared-utils.js'], [pages, 'league-analytics.js']].map(f => fs.readFileSync(path.join(...f), 'utf8')).join('\n');
 const ctx = { console, URLSearchParams, location: { hostname: 'helper.ffhistorian.com' }, window: { addEventListener() {} } };
 vm.createContext(ctx);
-const E = vm.runInContext(`${src}\n;({ laPhi, laSlots, laWar, laTiers, laDefense, laOtherSlots, laPosTiers, laFill, LA_MATCH, laOppLook, laBaseline, laSeasonBar })`, ctx);
+const E = vm.runInContext(`${src}\n;({ laPhi, laSlots, laWar, laTiers, laDefense, laOtherSlots, laPosTiers, laFill, LA_MATCH, laOppLook, laBaseline, laSplitGames, laSplitLine, laTeammates, laSeasonBar })`, ctx);
 const plain = v => JSON.parse(JSON.stringify(v));
 const worker = import('../src/nfl-log.js');
 const near = (a, b, e = 1e-6) => assert.ok(Math.abs(a - b) < e, `${a} vs ${b}`);
@@ -95,11 +95,11 @@ test('worker: a season with no games yet is empty, a missing week is an error', 
     finally { globalThis.fetch = real; }
   };
   const off = await run({ season: '2027', season_type: 'off', week: 0 }, () => []);
-  assert.equal(off.status, 200); assert.deepEqual(JSON.parse(off.body).weeks, []); assert.ok(off.kv.nfl_log_v1_2027.expirationTtl);
+  assert.equal(off.status, 200); assert.deepEqual(JSON.parse(off.body).weeks, []); assert.ok(off.kv.nfl_log_v2_2027.expirationTtl);
   const on = { season: '2027', season_type: 'regular', week: 5 };
   assert.deepEqual(JSON.parse((await run(on, () => full)).body).weeks, [1, 2, 3, 4]);
   const hole = await run(on, w => w === 3 ? [] : full);
-  assert.equal(hole.status, 502); assert.equal(hole.kv.nfl_log_v1_2027, undefined);
+  assert.equal(hole.status, 502); assert.equal(hole.kv.nfl_log_v2_2027, undefined);
 });
 
 test('worker: only finished weeks, players who played, no rates', async () => {
@@ -166,4 +166,42 @@ test('season-long WAR reads the five-player bar', async () => {
   near(r.pos.WR.repS, 30);              // w1-w5: 50, 40, 30, 20, 10
   near(r.players.w0.porpS, 30); near(r.players.w3.warS, 0);
   assert.equal(r.pos.WR.rep, 30);       // week by week is still the best one left out
+});
+
+// ── Player splits ──
+const splitLog = async (season, games) => {       // [week, pid, team, stats, snap]
+  const { buildFiles } = await worker, by = {};
+  for (const [w, pid, team, s, snap = 80] of games) (by[w] ||= []).push({ pid, name: pid, pos: 'WR', team, opp: 'X', s, snap });
+  return plain(buildFiles(season, by)).log;
+};
+const kinds = (logs, opts) => Object.fromEntries(plain(E.laSplitGames(logs, 'a', 'b', opts)).map(g => [g.w, g.kind]));
+
+test('splits: B out hurt is without, a cameo counts for neither side, special teams only is without', async () => {
+  const a = w => [w, 'a', 'A', { rec_tgt: 5 }];
+  const log = await splitLog(2025, [a(1), a(2), a(3), a(4), a(5), [2, 'b', 'A', { rec_tgt: 4 }], [3, 'b', 'A', { rec_tgt: 1 }, 10], [4, 'b', 'A', { kr: 1 }, 0]]);
+  assert.deepEqual(kinds([log]), { 1: 'without', 2: 'with', 3: 'short', 4: 'without', 5: 'without' });
+  assert.equal(kinds([log], { min: 5 })[3], 'with');
+});
+
+test('splits: games when B was on another team are set aside unless asked for', async () => {
+  const a = w => [w, 'a', 'A', { rec_tgt: 5 }];
+  const log = await splitLog(2025, [a(1), a(2), a(3), a(4), [1, 'b', 'A', { rec: 1 }], [3, 'b', 'Z', { rec: 1 }]]);
+  assert.deepEqual(kinds([log]), { 1: 'with', 2: 'without', 3: 'apart', 4: 'apart' });
+  assert.deepEqual(kinds([log], { apart: true }), { 1: 'with', 2: 'without', 3: 'without', 4: 'without' });
+  const before = await splitLog(2024, [a(1)]);                          // a season B never played
+  assert.deepEqual(kinds([before]), { 1: 'apart' });
+});
+
+test('splits: per-game line, target share over team targets, and the teammate list', async () => {
+  const log = await splitLog(2025, [[1, 'a', 'A', { rec_tgt: 6, rec_yd: 50, rec_td: 1 }], [2, 'a', 'A', { rec_tgt: 9, rec_yd: 100 }], [1, 'b', 'A', { rec_tgt: 14 }], [2, 'c', 'A', { rec_tgt: 11 }], [1, 'z', 'Z', { rec_tgt: 9 }]]);
+  const g = E.laSplitGames([log], 'a', 'b', { scoring: PT }), l = plain(E.laSplitLine(g, 'WR'));
+  near(l.recy, 75); near(l.td, 0.5); near(l.pts, 75); near(l.share, 15 / 40 * 100);
+  assert.equal(E.laSplitLine([], 'WR'), null);
+  assert.deepEqual(plain(E.laTeammates([log], 'a')).map(m => [m.pid, m.with, m.without]), [['b', 1, 1], ['c', 1, 1]]);
+});
+
+test('worker: snap share comes from offensive snaps, or all snaps before 2020', async () => {
+  const { weekRows } = await worker, p = { first_name: 'A', last_name: 'B', position: 'WR' };
+  const r = weekRows([{ off_snp: 30, st_snp: 9, tm_off_snp: 60 }, { snp: 70, tm_off_snp: 60 }, { st_snp: 9, tm_off_snp: 60 }].map((s, i) => ({ player_id: i, player: p, team: 'KC', opponent: 'LV', stats: { gp: 1, ...s } })));
+  assert.deepEqual(r.map(x => x.snap), [50, 100, 0]); assert.deepEqual(r[1].s, {});
 });

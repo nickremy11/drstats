@@ -2,7 +2,8 @@
 // matchup colours in Lineups / the Scoreboard. Three files per season, all built
 // from Sleeper's weekly stats and all free of any league's scoring:
 //
-//   GET /api/nfl/log?season=      every QB/RB/WR/TE's stat line, one row a game
+//   GET /api/nfl/log?season=      every QB/RB/WR/TE's stat line, one row a game,
+//                                 plus `snap`, his share of the offence's snaps
 //   GET /api/nfl/defense?season=  the same lines summed per offence + position,
 //                                 one row a game: what each defence gave up
 //   GET /api/nfl/other?season=    K, team D/ST and IDP lines, [pos, week, …stats].
@@ -27,7 +28,12 @@ const LIVE_BROWSER = 60 * 15;
 
 // Rates, ranks, snap counts and Sleeper's own totals: nothing a league scores.
 // bonus_rec_{pos} is only receptions again; the reader prices it off `rec`.
-const DROP = /^(pos_rank|rank_|pts_|tm_|gms|idp_|anytime|first_td|cmp_pct|penalty)|_(snp|ypa|ypc|ypr|ypt|lng|rtg|yar|yac|btkl)$|_rz_|_air_yd$|_tkl_loss|^(gs|gp|bonus_rec_(qb|rb|wr|te))$/;
+const DROP = /^(pos_rank|rank_|pts_|tm_|gms|idp_|anytime|first_td|cmp_pct|penalty)|_(snp|ypa|ypc|ypr|ypt|lng|rtg|yar|yac|btkl)$|_rz_|_air_yd$|_tkl_loss|^(gs|gp|snp|bonus_rec_(qb|rb|wr|te))$/;
+
+// The file versions. Bump one when its contents change, with LA_FILE_V in
+// league-analytics.js (browsers keep a past season for a month).
+const FILE_V = { log: 2, defense: 1, other: 1 };
+const fileKey = (kind, season) => `nfl_${kind}_v${FILE_V[kind]}_${season}`;
 
 const OTHER_POS = { K: 'K', DEF: 'DEF', DL: 'DL', DE: 'DL', DT: 'DL', NT: 'DL', LB: 'LB', ILB: 'LB', OLB: 'LB', MLB: 'LB', DB: 'DB', CB: 'DB', S: 'DB', SS: 'DB', FS: 'DB' };
 // As above, but idp_* and pts_allow_* are exactly what these positions score.
@@ -52,7 +58,10 @@ export function weekRows(raw) {
     if (!pos || !x.stats?.gp || !x.team || !x.opponent) continue;
     const s = {};
     for (const [k, v] of Object.entries(x.stats)) if (typeof v === 'number' && v && !DROP.test(k)) s[k] = v;
-    out.push({ pid: String(x.player_id), name: `${x.player.first_name || ''} ${x.player.last_name || ''}`.trim(), pos, team: x.team, opp: x.opponent, s });
+    // Share of the offence's snaps, in percent. Until 2019 Sleeper only has all
+    // his snaps, special teams included, so those can run a little high.
+    const snaps = x.stats.off_snp ?? x.stats.snp, snap = snaps > 0 && x.stats.tm_off_snp ? Math.min(100, Math.max(1, Math.round(snaps / x.stats.tm_off_snp * 100))) : 0;
+    out.push({ snap, pid: String(x.player_id), name: `${x.player.first_name || ''} ${x.player.last_name || ''}`.trim(), pos, team: x.team, opp: x.opponent, s });
   }
   return out;
 }
@@ -91,7 +100,7 @@ export function buildFiles(season, byWeek) {
   const players = {}, rows = [], groups = new Map();
   for (const w of weeks) for (const r of byWeek[w]) {
     players[r.pid] = [r.name, r.pos];
-    rows.push([r.pid, w, r.team, r.opp, ...pack(r.s)]);
+    rows.push([r.pid, w, r.team, r.opp, ...pack(r.snap ? { ...r.s, snap: r.snap } : r.s)]);
     const id = `${w}|${r.team}|${r.opp}|${r.pos}`;
     const g = groups.get(id) || groups.set(id, {}).get(id);
     for (const [k, v] of Object.entries(r.s)) g[k] = (g[k] || 0) + v;
@@ -131,7 +140,7 @@ async function build(env, season, through, set) {
   const files = set.files(season, byWeek);
   const opts = { metadata: { through }, ...(empty ? { expirationTtl: 21600 } : {}) };
   const out = Object.fromEntries(Object.entries(files).map(([k, v]) => [k, JSON.stringify(v)]));
-  await Promise.all(Object.entries(out).map(([k, v]) => env.SLEEPER_KV.put(`nfl_${k}_v1_${season}`, v, opts)));
+  await Promise.all(Object.entries(out).map(([k, v]) => env.SLEEPER_KV.put(fileKey(k, season), v, opts)));
   return out;
 }
 
@@ -161,7 +170,7 @@ export async function handleNflLog(env, url) {
     const through = completedWeeks(state, season);
     const cache = cacheFor(season < Number(state.season) ? PAST_BROWSER : LIVE_BROWSER);
     if (!through) return jsonBody(JSON.stringify({ season, weeks: [], keys: [], players: {}, rows: [] }), cache);
-    const hit = await env.SLEEPER_KV.getWithMetadata(`nfl_${kind}_v1_${season}`, 'text');
+    const hit = await env.SLEEPER_KV.getWithMetadata(fileKey(kind, season), 'text');
     if (hit.value && hit.metadata?.through >= through) return jsonBody(hit.value, { 'X-Cache': 'HIT', ...cache });
     try {
       return jsonBody((await build(env, season, through, kind === 'other' ? OTHER : SKILL))[kind], { 'X-Cache': 'MISS', ...cache });

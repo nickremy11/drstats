@@ -251,14 +251,101 @@ function laDefense(file, scoring) {
   return out;
 }
 
+// ── Player splits ── player A's games with and without teammate B.
+// A log's rows by player and the targets each offence threw, worked out once.
+const LA_SPLIT_IX = new WeakMap();
+function laSplitIndex(log) {
+  let ix = LA_SPLIT_IX.get(log);
+  if (ix) return ix;
+  const tgt = log.keys.indexOf('rec_tgt'), snap = log.keys.indexOf('snap');
+  const touch = new Set(['pass_att', 'rush_att', 'rec_tgt'].map(k => log.keys.indexOf(k)));
+  ix = { by: {}, tgt: {} };
+  for (const row of log.rows) {
+    const g = { w: row[1], team: row[2], opp: row[3], row, snap: 0, played: false };
+    for (let i = 4; i < row.length; i += 2) {
+      if (row[i] === snap) { g.snap = row[i + 1]; g.played = true; }
+      else if (touch.has(row[i])) g.played = true;       // a few lines carry a touch but no snaps
+      if (row[i] === tgt) ix.tgt[row[1] + row[2]] = (ix.tgt[row[1] + row[2]] || 0) + row[i + 1];
+    }
+    (ix.by[row[0]] ||= []).push(g);
+  }
+  for (const list of Object.values(ix.by)) list.sort((x, y) => x.w - y.w);
+  LA_SPLIT_IX.set(log, ix);
+  return ix;
+}
+// Whose player he was in week w: that of his last game up to then, else his next
+// one, so an injured player still counts for his team. null = no games that year.
+function laTeamAt(games, w) {
+  let team = null;
+  for (const g of games || []) { if (g.w > w && team) break; team = g.team; if (g.w > w) break; }
+  return team;
+}
+// Every game A played on offence, newest first: {season, w, team, opp, kind, snapB, s, pts, teamTgt}.
+//   with / without   B played / missed it, both on the same team
+//   short            B played under `min`% of the snaps: on neither side
+//   apart            B wasn't on the team (`apart: true` makes these `without`)
+function laSplitGames(logs, a, b, { min = 25, apart = false, scoring = {} } = {}) {
+  const out = [];
+  for (const log of logs) {
+    const ix = laSplitIndex(log), mate = ix.by[b] || [];
+    for (const g of ix.by[a] || []) {
+      if (!g.played) continue;
+      const m = mate.find(x => x.w === g.w), same = laTeamAt(mate, g.w) === g.team;
+      const kind = !same ? (apart ? 'without' : 'apart') : !m?.played ? 'without' : m.snap && m.snap < min ? 'short' : 'with';
+      const s = {};
+      for (let i = 4; i < g.row.length; i += 2) s[log.keys[g.row[i]]] = g.row[i + 1];
+      out.push({ season: log.season, w: g.w, team: g.team, opp: g.opp, kind, snapB: same && m?.played ? m.snap : 0, s,
+        pts: laScore(g.row, 4, log.keys, log.players[a][1], scoring), teamTgt: ix.tgt[g.w + g.team] || 0 });
+    }
+  }
+  return out.sort((x, y) => y.season - x.season || y.w - x.w);
+}
+// Everyone who shared a team with A in these seasons, best first, with how many of
+// A's games each played and missed.
+function laTeammates(logs, a, opts) {
+  const ids = {};
+  for (const log of logs) {
+    const ix = laSplitIndex(log), teams = new Set((ix.by[a] || []).filter(g => g.played).map(g => g.team));
+    for (const [pid, games] of Object.entries(ix.by)) {
+      if (pid === a || !games.some(g => g.played && teams.has(g.team))) continue;
+      const me = ids[pid] ||= { pid, name: log.players[pid][0], pos: log.players[pid][1], snap: 0 };
+      for (const g of games) if (teams.has(g.team)) me.snap += g.snap;
+    }
+  }
+  return Object.values(ids).map(m => {
+    const n = k => games.filter(g => g.kind === k).length, games = laSplitGames(logs, a, m.pid, { ...opts, apart: false });
+    return { ...m, with: n('with'), without: n('without') };
+  }).filter(m => m.with || m.without).sort((x, y) => y.snap - x.snap);
+}
+// The stats shown per position: [key, label, decimals, value(sum, games), lower is better].
+const laPer = (...ks) => (t, n) => ks.reduce((x, k) => x + (t[k] || 0), 0) / n;
+const LA_SPLIT_RUSH = [['ra', 'Rush attempts', 1, laPer('rush_att')], ['ry', 'Rush yards', 1, laPer('rush_yd')]];
+const LA_SPLIT_REC = [['tgt', 'Targets', 1, laPer('rec_tgt')], ['rec', 'Receptions', 1, laPer('rec')], ['recy', 'Receiving yards', 1, laPer('rec_yd')],
+  ['share', 'Target share', '%', t => t.teamTgt ? (t.rec_tgt || 0) / t.teamTgt * 100 : null]];
+const LA_SPLIT_END = [['td', 'TDs', 2, laPer('rush_td', 'rec_td')], ['pts', 'Fantasy points', 1, laPer('pts')]];
+const LA_SPLIT_STATS = {
+  QB: [['py', 'Pass yards', 1, laPer('pass_yd')], ['ypa', 'Yards per attempt', 2, t => t.pass_att ? (t.pass_yd || 0) / t.pass_att : null],
+    ['ptd', 'Passing TDs', 2, laPer('pass_td')], ['int', 'Interceptions', 2, laPer('pass_int'), true], ...LA_SPLIT_RUSH, ['rtd', 'Rushing TDs', 2, laPer('rush_td')], LA_SPLIT_END[1]],
+  RB: [...LA_SPLIT_RUSH, ...LA_SPLIT_REC, ...LA_SPLIT_END],
+  WR: [...LA_SPLIT_REC, ...LA_SPLIT_END],
+  TE: [...LA_SPLIT_REC, ...LA_SPLIT_END],
+};
+// {stat key: per-game value} over some games; null when there are none.
+function laSplitLine(games, pos) {
+  if (!games.length) return null;
+  const t = { pts: 0, teamTgt: 0 };
+  for (const g of games) { for (const [k, v] of Object.entries(g.s)) t[k] = (t[k] || 0) + v; t.pts += g.pts; t.teamTgt += g.teamTgt; }
+  return Object.fromEntries(LA_SPLIT_STATS[pos].map(([k, , , f]) => [k, f(t, games.length)]));
+}
+
 // ── Loading (shared by the analyzer, Lineups and the Scoreboard) ─────────────
 // The stat files sit beside this script, whichever site is loading it.
 const LA_API = typeof document !== 'undefined' && document.currentScript?.src
   ? new URL('/api', document.currentScript.src).href : 'https://drstats.ffhistorian.com/api';
-const LA_FILES = {};
+const LA_FILES = {}, LA_FILE_V = { log: 2, defense: 1, other: 1 };   // matches FILE_V in src/nfl-log.js
 function laFetch(kind, season) {
   const k = kind + season;
-  return LA_FILES[k] ||= fetch(`${LA_API}/nfl/${kind}?season=${season}`)
+  return LA_FILES[k] ||= fetch(`${LA_API}/nfl/${kind}?season=${season}&v=${LA_FILE_V[kind]}`)
     .then(r => { if (!r.ok) throw new Error('NFL stats could not be loaded'); return r.json(); })
     .catch(e => { delete LA_FILES[k]; throw e; });
 }

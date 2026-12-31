@@ -51,3 +51,24 @@
 .la-cond { display: inline-flex; align-items: center; gap: 5px; }
 .la-num { width: 84px; }
 .la-cond .la-x { margin-left: 0; width: 28px; height: 28px; font-size: 0.8rem; }
+/* Player splits (split-view.js) */
+.spl-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 16px; margin-bottom: 12px; }
+.spl-row:last-child { margin-bottom: 0; align-items: center; }
+.spl-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.spl-field label, .spl-lbl { font-size: 0.8rem; font-weight: 600; color: var(--card-muted); }
+.spl-lbl { align-self: center; }
+.spl-find { position: relative; } .spl-find input { width: 260px; max-width: 100%; }
+.spl-field .mrg-select { max-width: min(380px, 100%); }
+.spl-list { position: absolute; top: 100%; left: 0; z-index: 20; width: 300px; max-width: 86vw; margin-top: 4px; padding: 4px; background: var(--card); border: 1.5px solid var(--edge); border-radius: 8px; box-shadow: 0 10px 26px rgba(0,0,0,0.25); }
+.spl-list button { display: block; width: 100%; text-align: left; font: inherit; font-size: 0.9rem; padding: 7px 8px; background: none; border: 0; border-radius: 5px; color: var(--card-text); cursor: pointer; }
+.spl-list button:hover, .spl-list button:focus { background: var(--card-hover); }
+.spl-list .rs-pos, .spl-t .rs-pos { font-size: 0.68rem; font-weight: 700; padding: 2px 6px; }
+.spl-list p { margin: 4px 8px; }
+.spl-check { display: inline-flex; align-items: center; gap: 7px; font-size: 0.88rem; cursor: pointer; }
+.spl-warn { margin: 0 0 12px; font-size: 0.88rem; color: var(--c-amber); font-weight: 600; }
+.az-sg.spl-t { max-width: 760px; min-width: 0; font-size: 0.95rem; }
+.spl-t th small { display: block; margin-top: 3px; font-family: var(--font-body), serif; font-size: 0.75rem; letter-spacing: 0; text-transform: none; }
+.spl-games { max-height: 520px; overflow-y: auto; }
+.spl-games thead th { position: sticky; top: 0; background: var(--card); z-index: 1; }
+.spl-with { color: var(--c-green); } .spl-without { color: var(--c-red); }
+.spl-off { opacity: 0.5; }
