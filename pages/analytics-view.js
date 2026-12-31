@@ -89,7 +89,7 @@ function laDraw() {
         : `<div class="la-pills">${LAV_TABS.map(t => pill(LAV.tab === t.key, `laSet('tab','${t.key}')`, t.label)).join('')}</div>`}
       ${!mode ? '' : `<div class="la-pills">
         ${pill(LAV.mode === 'war', "laSet('mode','war')", 'Week by week', 'Each week he is compared with the best player left out that week, then added up')}
-        ${pill(LAV.mode === 'warS', "laSet('mode','warS')", 'Season-long', 'His season average against the average of the first player left out over the whole season')}</div>`}
+        ${pill(LAV.mode === 'warS', "laSet('mode','warS')", 'Season-long', 'His season average against the combined average of the five players around the starting cutoff, such as QB23 to QB27 when 24 QBs start')}</div>`}
       <span class="az-sg-meta">${LAV.res.season} · weeks ${w[0]}–${w[w.length - 1]}${!mode || LAV.isBaseline ? '' : ` · compared with the ${LAV.baseline.label} baseline`}${LAV.latest !== Number(LAV.season) && !LAV.view ? ` · ${LAV.season} has no finished week yet` : ''}</span>
       ${LAV.full || !LAV.leagueId ? '' : `<a class="lm-pill la-dr" target="_blank" rel="noopener" href="https://drstats.ffhistorian.com/?${esc(new URLSearchParams({ tab: LAV.tab, league: LAV.leagueId }))}" title="Every season since ${LA_FIRST_SEASON}, more filters, and your other leagues">🩺 Open in Dr. Stats ↗</a>`}
     </div><div id="la-body"></div>`;
@@ -138,7 +138,7 @@ function lavValueHtml() {
   return cards + `<p class="az-sg-note la-foot">Tiers come from the natural gaps between players in this league, so their number and size change from league to league. Players with under a quarter of the season's games are left out of them. ${lavFoot()}</p>`;
 }
 function lavFoot() {
-  return `<b>WAR</b> is the wins a player added over a replacement, the best player at his position left out once every lineup is filled. <b>Baseline</b>: ${LAV.baseline.text}, ${LA_BASE_SCORING_TEXT}. ${LAV.isBaseline ? '' : 'The deepest green is the biggest gain over it, the deepest red the biggest drop. A bigger lineup makes each player matter less, so a deep league can sit below the baseline across the board. '}${Object.keys(LAV.otherSlots).length ? 'IDP slots count toward how much a week swings, here and in the baseline, but IDP players aren\'t rated. Kickers and defenses are left out.' : 'Kickers and defenses are left out.'}`;
+  return `<b>WAR</b> is the wins a player added over a replacement, ${LAV.mode === 'warS' ? 'here the combined average of the five players around the starting cutoff at his position' : 'the best player at his position left out once every lineup is filled'}. <b>Baseline</b>: ${LAV.baseline.text}, ${LA_BASE_SCORING_TEXT}. ${LAV.isBaseline ? '' : 'The deepest green is the biggest gain over it, the deepest red the biggest drop. A bigger lineup makes each player matter less, so a deep league can sit below the baseline across the board. '}${Object.keys(LAV.otherSlots).length ? 'IDP slots count toward how much a week swings, here and in the baseline, but IDP players aren\'t rated. Kickers and defenses are left out.' : 'Kickers and defenses are left out.'}`;
 }
 
 // ── Players ──

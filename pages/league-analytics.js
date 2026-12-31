@@ -113,9 +113,18 @@ function laFill(sorted, slots, teams) {
   return { rep, avg, count, spread };
 }
 
+// The season-long replacement: combined points per game of the five players around
+// the cutoff, centred on the first one left out (QB23-27 when 24 start). One player
+// alone moved the bar 3.5 points a game when two QBs a point apart swapped places.
+function laSeasonBar(list, started) {
+  if (list.length <= started) return 0;    // nobody left out
+  const five = list.slice(Math.max(0, started - 2), started + 3);
+  return five.reduce((t, x) => t + x.tot, 0) / five.reduce((t, x) => t + x.g, 0);
+}
+
 // Every player's season in one league: {players: {pid: …}, pos: {QB: …}, weeks}.
-// `war`/`porp` are week by week; `warS`/`porpS` use season averages against the
-// season's first player left out, as if he were there every week.
+// `war`/`porp` are week by week; `warS`/`porpS` use season averages against
+// the season's cutoff at his position (laSeasonBar), as if it were there every week.
 // `other` (the IDP lines) is needed when `otherSlots` has any.
 function laWar(log, { scoring, rosterPositions, teams, otherSlots = {}, otherScoring = scoring, other = null }) {
   const slots = laSlots(rosterPositions), weeks = log.weeks.filter(w => w <= laLastWeek(log.season));
@@ -151,10 +160,11 @@ function laWar(log, { scoring, rosterPositions, teams, otherSlots = {}, otherSco
   const all = Object.values(players);
   for (const p of all) { p.ppg = p.pts / p.g; p.usable /= p.g; p.strong /= p.g; }
   // Season-long: one fill on season totals, compared per game.
-  const s = laFill(all.map(p => ({ pos: p.pos, v: p.ppg, tot: p.pts })).sort((a, b) => b.tot - a.tot), slots, teams);
-  const spread = laMean(spreads);
+  const season = all.map(p => ({ pos: p.pos, v: p.ppg, tot: p.pts, g: p.g })).sort((a, b) => b.tot - a.tot);
+  const s = laFill(season, slots, teams), spread = laMean(spreads), bar = {};
+  for (const p of LA_POS) bar[p] = laSeasonBar(season.filter(x => x.pos === p), s.count[p]);
   for (const p of all) {
-    const r = s.rep[p.pos]?.v ?? 0, a = s.avg[p.pos];
+    const r = bar[p.pos] ?? 0, a = s.avg[p.pos];
     p.porpS = a == null ? 0 : (p.ppg - r) * p.g;
     p.warS = a == null || !spread ? 0 : p.g * (laPhi((p.ppg - a) / spread) - laPhi((r - a) / spread));
   }
@@ -162,7 +172,7 @@ function laWar(log, { scoring, rosterPositions, teams, otherSlots = {}, otherSco
     all.filter(p => p.pos === pos).sort((a, b) => b[k] - a[k]).forEach((p, i) => { p[out] = i + 1; });
   }
   const pos = {};
-  for (const p of LA_POS) pos[p] = { rep: laMean(reps[p]), repS: s.rep[p]?.v ?? 0, started: laMean(counts[p]) };
+  for (const p of LA_POS) pos[p] = { rep: laMean(reps[p]), repS: bar[p], started: laMean(counts[p]) };
   return { players, pos, weeks, season: log.season, teams, slots };
 }
 

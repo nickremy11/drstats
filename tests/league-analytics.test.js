@@ -12,7 +12,7 @@ const helper = path.join(__dirname, '..', '..', 'sleeper-helper', 'pages');
 const src = [[helper, 'shared-core.js'], [helper, 'shared-utils.js'], [pages, 'league-analytics.js']].map(f => fs.readFileSync(path.join(...f), 'utf8')).join('\n');
 const ctx = { console, URLSearchParams, location: { hostname: 'helper.ffhistorian.com' }, window: { addEventListener() {} } };
 vm.createContext(ctx);
-const E = vm.runInContext(`${src}\n;({ laPhi, laSlots, laWar, laTiers, laDefense, laOtherSlots, laPosTiers, laFill, LA_MATCH, laOppLook, laBaseline })`, ctx);
+const E = vm.runInContext(`${src}\n;({ laPhi, laSlots, laWar, laTiers, laDefense, laOtherSlots, laPosTiers, laFill, LA_MATCH, laOppLook, laBaseline, laSeasonBar })`, ctx);
 const plain = v => JSON.parse(JSON.stringify(v));
 const worker = import('../src/nfl-log.js');
 const near = (a, b, e = 1e-6) => assert.ok(Math.abs(a - b) < e, `${a} vs ${b}`);
@@ -150,4 +150,20 @@ test('tiers skip players with under a quarter of the games', () => {
   const p = (pid, war, g) => ({ pid, pos: 'TE', war, g });
   const res = { weeks: Array(16), pos: { TE: { started: 2 } }, players: { a: p('a', 1, 15), b: p('b', -0.1, 14), c: p('c', 0, 1) } };
   assert.deepEqual(plain(E.laPosTiers(res, 'TE')).flat().map(x => x.pid), ['a', 'b']);
+});
+
+test('season-long bar: five players around the cutoff, weighted by games', () => {
+  const l = [[300, 15], [200, 10], [190, 10], [180, 12], [173, 10], [174, 12], [140, 10], [10, 1]].map(([tot, g]) => ({ tot, g }));
+  near(E.laSeasonBar(l, 4), (190 + 180 + 173 + 174 + 140) / (10 + 12 + 10 + 12 + 10));   // ranks 3-7, centred on the 5th
+  const swapped = [...l.slice(0, 4), l[5], l[4], ...l.slice(6)];
+  near(E.laSeasonBar(swapped, 4), E.laSeasonBar(l, 4));   // two players trading places moves nothing
+  assert.equal(E.laSeasonBar(l, 8), 0);                   // everyone starts
+});
+
+test('season-long WAR reads the five-player bar', async () => {
+  const { log } = await logOf([60, 50, 40, 30, 20, 10].map((yd, i) => [1, 'w' + i, 'WR', 'A' + i, 'B' + i, yd]));
+  const r = E.laWar(log, { scoring: PT, rosterPositions: ['WR'], teams: 3 });
+  near(r.pos.WR.repS, 30);              // w1-w5: 50, 40, 30, 20, 10
+  near(r.players.w0.porpS, 30); near(r.players.w3.warS, 0);
+  assert.equal(r.pos.WR.rep, 30);       // week by week is still the best one left out
 });
