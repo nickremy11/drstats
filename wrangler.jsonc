@@ -1,0 +1,16 @@
+{
+  // Dr. Stats: the page, the stats engine other sites load, and the NFL stat files.
+  // Deploy: npx wrangler deploy   (custom_domain makes wrangler create the DNS record + cert)
+  "name": "dr-stats",
+  "main": "src/index.js",
+  "compatibility_date": "2026-11-04",
+  "workers_dev": false,
+  "observability": { "enabled": true },
+  // Files in pages/ are served first; anything else (/api/nfl/*) reaches the Worker.
+  "assets": { "directory": "pages" },
+  // The same namespace League Assist uses; the stat files are nfl_*_v1_{season}.
+  "kv_namespaces": [{ "binding": "SLEEPER_KV", "id": "4644440791c644cb9a6af30fa00fbd25", "preview_id": "182d9454412f4bfc9c9e396dbe53c468" }],
+  // Daily 10:00 UTC: rebuild the current season (stat corrections).
+  "triggers": { "crons": ["0 10 * * *"] },
+  "routes": [{ "pattern": "drstats.ffhistorian.com", "custom_domain": true }]
+}

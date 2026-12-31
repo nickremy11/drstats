@@ -1,0 +1,53 @@
+/* Styles for the stat views (analytics-view.js), for every site that shows them.
+   Needs League Assist's shared-styles.css for the colour tokens. The .az-sg table
+   family is also used by the League Analyzer's Schedule view. */
+.az-sg-card { background: var(--card); border: 1.5px solid var(--edge); border-radius: 10px; padding: 16px 18px 12px; margin-bottom: 22px; color: var(--card-text); }
+.az-sg-hdr { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.az-sg-hdr h2 { font-family: var(--font-display), serif; font-size: 0.85rem; letter-spacing: 0.14em; text-transform: uppercase; margin: 0; color: var(--card-gold); }
+.az-sg-meta { font-size: 0.8rem; color: var(--card-muted); }
+.az-sg-scroll { overflow-x: auto; }
+.az-sg { border-collapse: collapse; font-size: 0.78rem; font-variant-numeric: tabular-nums; width: max-content; min-width: 100%; }
+.az-sg th, .az-sg td { padding: 5px 7px; text-align: center; border-bottom: 1px solid rgba(var(--tint),0.08); white-space: nowrap; }
+.az-sg thead th { font-family: var(--font-display), serif; font-size: 0.6rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--card-muted); border-bottom: 1.5px solid var(--edge); }
+.az-sg-note { font-size: 0.75rem; color: var(--card-muted); margin: 10px 0 2px; line-height: 1.45; }
+
+.la-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin-bottom: 14px; }
+.la-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.lm-pill { font-family: var(--font-body), serif; font-size: 0.82rem; padding: 4px 12px; cursor: pointer; }
+.la-search { font-family: var(--font-body), serif; font-size: 0.9rem; padding: 5px 10px; border: 1.5px solid var(--edge); border-radius: 6px; background: var(--card); color: var(--card-text); }
+.la-t { font-size: 0.85rem; width: 100%; }
+.la-t th.la-l, .la-t td.la-l { text-align: left; }
+.la-t .rs-pos, .la-pop .rs-pos, .az-sg-hdr .rs-pos { font-size: 0.68rem; font-weight: 700; padding: 2px 6px; min-width: 30px; text-align: center; }
+.la-sort { cursor: pointer; user-select: none; }
+.la-row { cursor: pointer; }
+.la-row:hover td, .la-cur td { background: var(--card-hover); }
+.la-mine td:first-child { box-shadow: inset 3px 0 0 var(--c-green); }
+.la-name { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
+.la-name:hover { text-decoration: underline; }
+.la-names { white-space: normal !important; min-width: 220px; }
+.la-more { display: inline; margin-left: 6px; } .la-more summary { display: inline; white-space: nowrap; cursor: pointer; color: var(--card-gold); }
+.la-meter { width: 90px; height: 8px; border-radius: 4px; background: rgba(var(--tint),0.1); overflow: hidden; } .la-meter i { display: block; height: 100%; background: var(--c-green); }
+.la-def td { min-width: 104px; } .la-rk, .la-raw { font-size: 0.7rem; color: var(--card-text); opacity: 0.75; }
+.la-foot { max-width: 90ch; }
+.la-pop { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0,0,0,0); transition: background 0.2s ease; }
+.la-pop-card { width: min(760px, 100%); max-height: 90vh; overflow-y: auto; background: var(--card); color: var(--card-text); border: 1.5px solid var(--edge); border-radius: 12px; padding: 18px 20px; box-shadow: 0 18px 50px rgba(0,0,0,0.35); opacity: 0; transform: translateY(14px) scale(0.97); transition: opacity 0.2s ease, transform 0.2s ease; }
+.la-pop.open { background: rgba(0,0,0,0.5); } .la-pop.open .la-pop-card { opacity: 1; transform: none; }
+.la-pop-hd { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; } .la-pop-hd h2 { font-family: var(--font-head), serif; font-size: 1.25rem; margin: 0; }
+.la-x { margin-left: auto; font-size: 1rem; width: 34px; height: 34px; border: 0; border-radius: 6px; background: none; color: var(--card-text); cursor: pointer; } .la-x:hover { background: var(--card-hover); }
+.la-wk-hd { font-weight: 700; font-size: 0.9rem; margin: 18px 0 8px; }
+.la-wks { display: flex; gap: 4px; } .la-wk { flex: 1; text-align: center; font-size: 0.65rem; color: var(--card-muted); }
+.la-wk em { display: block; position: relative; height: 110px; border-bottom: 1.5px solid var(--edge); }
+.la-wk i { position: absolute; left: 12%; right: 12%; bottom: 0; border-radius: 3px 3px 0 0; } .la-wk i.ok { background: var(--c-green); } .la-wk i.bad { background: var(--c-red); }
+.la-wk u { position: absolute; left: 0; right: 0; height: 2px; background: var(--card-text); }
+@media (max-width: 640px) {
+  #la-body .az-sg-card { padding: 12px 10px; }
+  .la-t th, .la-t td { padding: 5px 5px; }
+  #la-rows td.la-l { white-space: normal; min-width: 118px; } #la-rows .az-sg-meta { display: block; }
+}
+@media (prefers-reduced-motion: reduce) { .la-pop, .la-pop-card { transition: none; } }
+.la-season { display: inline-flex; align-items: center; gap: 8px; font-size: 0.88rem; }
+.la-dr { margin-left: auto; text-decoration: none; }
+.la-conds { gap: 8px 12px; }
+.la-cond { display: inline-flex; align-items: center; gap: 5px; }
+.la-num { width: 84px; }
+.la-cond .la-x { margin-left: 0; width: 28px; height: 28px; font-size: 0.8rem; }

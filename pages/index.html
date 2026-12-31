@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<link rel="icon" href="https://ffhistorian.com/favicon.svg" type="image/svg+xml" />
+<link rel="icon" href="https://ffhistorian.com/favicon-32.png" type="image/png" sizes="32x32" />
+<link rel="apple-touch-icon" href="https://ffhistorian.com/apple-touch-icon.png" />
+<title>Dr. Stats — FF Historian</title>
+<meta name="description" content="Fantasy football stats priced for your league: wins above replacement, position value and adjusted points allowed, back to 2018." />
+<link href="https://fonts.googleapis.com/css2?family=Graduate&family=Bitter:ital,wght@0,400;0,600;0,700;1,400&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="https://helper.ffhistorian.com/shared-styles.css?v=20261206" />
+<link rel="stylesheet" href="/analytics.css?v=20261231" />
+<script>try{if(/(?:^|; )sh_theme=dark/.test(document.cookie)||localStorage.getItem("sh_theme")==="dark")document.documentElement.setAttribute("data-theme","dark")}catch(e){}</script>
+<style>
+/* Dr. Stats. Panels are .card (a CARD SURFACE in shared-styles.css) or the views'
+   own .az-sg-card, so light and dark mode need nothing here. */
+.banner-inner {
+  position: relative; z-index: 1; max-width: 1240px; margin: 0 auto;
+  padding: 24px 32px 20px; display: flex; align-items: center; justify-content: space-between; gap: 16px;
+}
+.banner-text { flex: 1; }
+.main { max-width: 1240px; margin: 0 auto; padding: 28px 24px 80px; }
+.dr-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 18px; }
+.dr-tabs button { padding: 8px 18px; font-family: var(--font-display), serif; font-size: 0.68rem; letter-spacing: 0.12em; text-transform: uppercase; cursor: pointer; }
+.dr-set { background: var(--card); border: 2px solid var(--edge); border-radius: 10px; color: var(--card-text); padding: 14px 18px; margin-bottom: 20px; }
+.dr-set a { color: var(--card-gold); }
+.dr-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.dr-label { font-family: var(--font-display), serif; font-size: 0.65rem; letter-spacing: 0.16em; text-transform: uppercase; }
+.dr-row .mrg-select { max-width: min(340px, 100%); }
+.dr-text { margin: 8px 0 0; font-size: 0.86rem; color: var(--card-muted); }
+.dr-set details { margin-top: 10px; }
+.dr-set summary { cursor: pointer; font-size: 0.88rem; font-weight: 600; width: max-content; }
+.dr-fields { display: flex; flex-wrap: wrap; gap: 10px 14px; margin-top: 10px; }
+.dr-fields label { display: flex; flex-direction: column; gap: 3px; font-size: 0.78rem; color: var(--card-muted); }
+.dr-fields input { width: 78px; }
+.dr-fields label.changed { color: var(--card-gold); font-weight: 700; }
+.dr-note { font-size: 0.86rem; margin: 8px 0 0; }
+.dr-note.err { color: var(--c-red); }
+@media (max-width: 640px) {
+  .banner-inner { padding: 16px 16px 14px; gap: 10px; }
+  .main { padding: 20px 12px 60px; }
+  .dr-tabs button { padding: 8px 12px; }
+}
+</style>
+</head>
+<body>
+<div class="page-wrap">
+
+<header class="banner">
+  <div class="banner-inner">
+    <div class="banner-text">
+      <a href="https://ffhistorian.com" class="banner-back">← FF Historian</a>
+      <h1><span>Dr. Stats</span></h1>
+      <p class="banner-sub">What players and matchups are really worth, in any league</p>
+      <div class="banner-divider"></div>
+    </div>
+    <div id="auth-chip" style="flex-shrink:0;"></div>
+  </div>
+</header>
+
+<main class="main">
+  <nav class="dr-tabs" id="tabs" aria-label="Stats"></nav>
+  <section class="card dr-set" aria-label="League settings">
+    <div class="dr-row">
+      <label class="dr-label" for="view">View as</label>
+      <select class="mrg-select" id="view" onchange="drPick(this.value)"></select>
+      <span class="dr-text" style="margin:0" id="lg-status"></span>
+    </div>
+    <p class="dr-text" id="set-text"></p>
+    <p class="dr-note err" id="set-err" role="alert" hidden></p>
+    <details id="tweak"><summary>Change settings</summary><div class="dr-fields" id="fields"></div></details>
+  </section>
+  <div id="body"></div>
+</main>
+</div>
+
+<script src="https://helper.ffhistorian.com/shared-auth.js?v=20261212"></script>
+<script src="https://helper.ffhistorian.com/shared-core.js?v=20261209"></script>
+<script src="https://helper.ffhistorian.com/shared-utils.js?v=20261222"></script>
+<script src="/league-analytics.js?v=20261231"></script>
+<script src="/analytics-view.js?v=20261231"></script>
+<script>
+// The host page: which league's settings the stats are priced in, the tabs and
+// the URL. The views are analytics-view.js, the maths league-analytics.js.
+const API = SH_API;
+const DR = {
+  view: 'sf',        // 'sf' | 'oneQb' (LA_BASELINES) or a league id
+  over: {},          // settings typed over that view, {field: number}
+  leagues: [],       // [{id, name, source, teams, rosterPositions, scoring, raw?}]
+  season: null, auth: null, userId: '', swid: '', seq: 0, listSeq: 0,
+};
+
+// ── The settings on screen ───────────────────────────────────────────────────
+const drCount = p => c => c.rosterPositions.filter(x => x === p).length;
+const FIELDS = [
+  { key: 'teams', label: 'Teams', get: c => c.teams, min: 2, max: 32 },
+  ...[['qb', 'QB', 'QB'], ['rb', 'RB', 'RB'], ['wr', 'WR', 'WR'], ['te', 'TE', 'TE'], ['flex', 'Flex', 'FLEX'], ['sf', 'Superflex', 'SUPER_FLEX']]
+    .map(([key, label, slot]) => ({ key, label, slot, get: drCount(slot), min: 0, max: 10 })),
+  ...[['ppr', 'Per catch', 'rec'], ['tep', 'TE premium', 'bonus_rec_te'], ['ptd', 'Passing TD', 'pass_td'], ['int', 'Interception', 'pass_int']]
+    .map(([key, label, stat]) => ({ key, label, stat, get: c => c.scoring[stat] || 0, min: -20, max: 20, step: 'any' })),
+];
+const drBase = () => LA_BASELINES[DR.view] || DR.leagues.find(l => l.id === DR.view);
+function drSettings() {
+  const b = drBase(), c = { teams: b.teams, scoring: { ...b.scoring }, rosterPositions: [...b.rosterPositions] };
+  for (const f of FIELDS) {
+    const v = DR.over[f.key];
+    if (v == null) continue;
+    if (f.slot) c.rosterPositions = [...c.rosterPositions.filter(p => p !== f.slot), ...Array(v).fill(f.slot)];
+    else if (f.stat) c.scoring[f.stat] = v;
+    else c.teams = v;
+  }
+  return c;
+}
+function drClean(f, v) {
+  if (v === '' || v == null || !isFinite(v)) return null;
+  const n = Math.min(f.max, Math.max(f.min, Number(v)));
+  return f.stat ? n : Math.round(n);
+}
+
+function drDrawTabs() {
+  document.getElementById('tabs').innerHTML = LAV_TABS.map(t => `<button class="ghost-btn${LAV.tab === t.key ? ' active' : ''}"${LAV.tab === t.key ? ' aria-current="page"' : ''} onclick="laSet('tab','${t.key}')">${esc(t.label)}</button>`).join('');
+}
+const DR_SLOT = { SUPER_FLEX: 'SF', WRRB_FLEX: 'RB/WR', REC_FLEX: 'WR/TE', IDP_FLEX: 'IDP flex' };
+function drDrawSettings(fields = true) {
+  const opt = (v, l) => `<option value="${esc(v)}"${DR.view === v ? ' selected' : ''}>${esc(l)}</option>`;
+  const tag = { espn: ' (ESPN)', mfl: ' (MFL)', yahoo: ' (Yahoo)' };
+  document.getElementById('view').innerHTML = `<optgroup label="Baselines">${opt('sf', 'Baseline: 12-team superflex')}${opt('oneQb', 'Baseline: 12-team 1QB')}</optgroup>`
+    + (DR.leagues.length ? `<optgroup label="Your leagues">${DR.leagues.map(l => opt(l.id, l.name + (tag[l.source] || ''))).join('')}</optgroup>` : '');
+  const c = drSettings(), slots = { ...laSlots(c.rosterPositions), ...laOtherSlots(c.rosterPositions) }, sc = c.scoring, n = v => String(v).replace('-', '−');
+  document.getElementById('set-text').textContent = [`${c.teams} teams`,
+    Object.entries(slots).map(([p, k]) => `${k} ${DR_SLOT[p] || p}`).join(', '),
+    `${n(+(sc.rec || 0).toFixed(2))} per catch${sc.bonus_rec_te ? ` + ${n(+sc.bonus_rec_te.toFixed(2))} TE premium` : ''}`,
+    `${n(sc.pass_td || 0)}-point passing TDs`, `${n(sc.pass_int || 0)} per interception`].join(' · ') + (Object.keys(DR.over).length ? ' · edited' : '');
+  const base = drBase();
+  if (fields) document.getElementById('fields').innerHTML = FIELDS.map(f => `<label class="${DR.over[f.key] != null ? 'changed' : ''}">${f.label}
+      <input class="la-search" type="number" min="${f.min}" max="${f.max}" step="${f.step || 1}" value="${+f.get(c).toFixed(3)}" data-was="${+f.get(base).toFixed(3)}" onchange="drSet('${f.key}', this.value)"></label>`).join('')
+    + (Object.keys(DR.over).length ? '<button class="lm-pill" style="align-self:end" onclick="drReset()">Undo changes</button>' : '');
+}
+function drSet(key, value) {
+  const f = FIELDS.find(x => x.key === key), v = drClean(f, value);
+  if (v == null || v === f.get(drBase())) delete DR.over[key]; else DR.over[key] = v;
+  drShow();
+}
+function drReset() { DR.over = {}; drShow(); }
+function drPick(id) { DR.view = id; DR.over = {}; drErr(''); drShow(); }
+function drErr(msg) { const el = document.getElementById('set-err'); el.textContent = msg; el.hidden = !msg; }
+
+// Price everything in the current settings.
+async function drShow() {
+  const seq = ++DR.seq, c = drSettings(), lg = DR.leagues.find(l => l.id === DR.view);
+  drDrawSettings(); drUrl();
+  if (!FIELDS.some(f => f.slot && f.get(c))) { LAV.seq++; document.getElementById('body').innerHTML = '<div class="empty-state"><p>Add at least one starting spot to see any stats.</p></div>'; return; }
+  let otherSlots = laOtherSlots(c.rosterPositions);
+  // A devy league's IDP slots hold college placeholders, so they add no weekly swing.
+  if (lg?.source === 'sleeper' && Object.keys(otherSlots).length && await drIsDevy(lg)) otherSlots = {};
+  if (seq !== DR.seq) return;
+  await laOpen({ full: true, mount: 'body', season: DR.season, scoring: c.scoring, rosterPositions: c.rosterPositions, teams: c.teams,
+    otherSlots, otherScoring: c.scoring, isBaseline: !lg && !Object.keys(DR.over).length, myPids: null, onState: () => { drDrawTabs(); drUrl(); } });
+  if (seq !== DR.seq) return;
+  drUrl();             // the season may have fallen back to one with games
+  if (!lg) return;
+  const mine = await drMine(lg);
+  if (seq !== DR.seq || !mine) return;
+  LAV.myPids = mine;   // his rows get the green edge
+  if (LAV.tab === 'players' && document.getElementById('la-rows')) lavRows();
+}
+async function drIsDevy(lg) {
+  return lg.devy ??= !!(await fetch(`${API}/devy?league=${encodeURIComponent(lg.id)}${lg.prev ? `&prev=${encodeURIComponent(lg.prev)}` : ''}`).then(r => r.json()).catch(() => null))?.devy;
+}
+
+// ── Leagues ──────────────────────────────────────────────────────────────────
+const drCreds = src => src === 'sleeper' ? undefined : { credentials: 'include' };
+const drSource = id => id.startsWith('espn_') ? 'espn' : id.startsWith('mfl_') ? 'mfl' : id.startsWith('yh_') ? 'yahoo' : 'sleeper';
+const drFromSleeper = (l, source) => ({ id: String(l.league_id), name: l.name || 'League', source, teams: l.total_rosters || 12, rosterPositions: l.roster_positions || [],
+  scoring: l.scoring_settings || {}, prev: l.previous_league_id, copies: l._mfl?.copies });
+function drFromEspn(id, d) {
+  const positions = espnRosterPositionsFromSlotCounts(d.settings?.rosterSettings?.lineupSlotCounts), { scoring } = crParseEspnScoring(d.settings);
+  if (!positions.length || !Object.keys(scoring).length) return null;
+  return { id: `espn_${id}`, name: d.settings?.name || `ESPN ${id}`, source: 'espn', teams: d.teams?.length || d.settings?.size || 12, rosterPositions: positions, scoring };
+}
+const drJson = (url, opt) => fetch(url, opt).then(r => r.ok ? r.json() : null).catch(() => null);
+
+async function drLeague(id) {       // one league by id; null when it can't be read
+  const source = drSource(id);
+  if (source === 'espn') {
+    const d = await drJson(`${API}/espn/fantasy/${encodeURIComponent(id.slice(5))}?view=mSettings&view=mTeam&seasonId=${DR.season}`, drCreds(source));
+    return d && drFromEspn(id.slice(5), d);
+  }
+  const l = await drJson(`${API}/sleeper/league/${encodeURIComponent(id)}`, drCreds(source));
+  if (l?.league_id && source === 'yahoo') shYahooAttribution();
+  return l?.league_id && l.roster_positions?.length ? drFromSleeper(l, source) : null;
+}
+
+// Every connected league. Each platform fails on its own.
+async function drLoadLeagues() {
+  const seq = ++DR.listSeq, status = document.getElementById('lg-status'), problems = [];
+  DR.userId = ''; DR.swid = '';
+  if (!DR.auth) { status.innerHTML = '<a href="#" onclick="SharedAuth.openModal();return false;">Sign in</a> to use your own leagues'; return; }
+  status.textContent = 'Loading your leagues…';
+  const lists = await Promise.all([
+    (async () => {
+      if (!DR.auth.sleeper_username) return [];
+      const u = await drJson(`${API}/sleeper/user/${encodeURIComponent(DR.auth.sleeper_username)}`);
+      const l = u?.user_id && await drJson(`${API}/sleeper/user/${u.user_id}/leagues/nfl/${DR.season}`);
+      if (!l) { problems.push('Sleeper'); return []; }
+      if (seq === DR.listSeq) DR.userId = u.user_id;
+      return l.filter(x => x.roster_positions?.length).map(x => drFromSleeper(x, 'sleeper'));
+    })(),
+    (async () => {
+      const cfg = await drJson(`${API}/espn/settings`, { credentials: 'include' });
+      if (!cfg?.has_credentials) return [];
+      if (seq === DR.listSeq) DR.swid = cfg.swid;
+      return drMany((cfg.league_ids || []).map(id => `espn_${id}`), 'ESPN', problems);
+    })(),
+    shMflLeagueList(DR.season).then(l => drMany(l.map(x => x.league_id), 'MFL', problems)),
+    shYahooLeagueList(DR.season).then(l => drMany(l.map(x => x.league_id), 'Yahoo', problems)),
+  ]);
+  if (seq !== DR.listSeq) return;
+  // Keep the league already open even if it isn't one of mine.
+  const all = lists.flat(), open = DR.leagues.find(l => l.id === DR.view && !all.some(x => x.id === l.id));
+  DR.leagues = open ? [...all, open] : all;
+  status.innerHTML = problems.length ? `Some ${esc([...new Set(problems)].join(' and '))} leagues couldn't be read`
+    : all.length ? '' : 'No leagues yet. Connect them in <a href="https://ffhistorian.com/profile/#connections">your profile</a>.';
+  drDrawSettings(!document.getElementById('fields').contains(document.activeElement));   // don't redraw a box being typed in
+}
+async function drMany(ids, label, problems) {
+  const got = await Promise.all(ids.map(drLeague));
+  if (got.some(l => !l)) problems.push(label);
+  return got.filter(Boolean);
+}
+
+// My players in a league, for the green edge. Never blocks or fails the page.
+async function drMine(lg) {
+  if (lg.mine) return lg.mine;
+  const o = { apiBase: API, leagueId: lg.id, sleeperUserId: DR.userId, copies: lg.copies || 1 };
+  if (lg.source === 'espn') {
+    if (!DR.swid) return null;
+    const log = await laFetch('log', DR.season).catch(() => null), byName = {};
+    for (const [pid, [name]] of Object.entries(log?.players || {})) byName[normName(name)] = pid;
+    Object.assign(o, { espn: true, season: DR.season, swid: DR.swid, byName });
+  } else {
+    if (!DR.userId) return null;
+    o.rosters = await drJson(`${API}/sleeper/league/${encodeURIComponent(lg.id)}/rosters`, drCreds(lg.source));
+    if (!o.rosters?.length) return null;
+  }
+  const r = await crLoadLeagueOwnership(o);
+  return r && (lg.mine = r.mine);
+}
+
+// ── URL ── ?tab= &league= &season= &war=season, plus any edited setting by name.
+function drUrl() {
+  const q = new URLSearchParams();
+  if (LAV.tab !== 'value') q.set('tab', LAV.tab);
+  if (DR.view === 'oneQb') q.set('league', '1qb'); else if (DR.view !== 'sf') q.set('league', DR.view);
+  if (LAV.view) q.set('season', LAV.view);
+  if (LAV.mode === 'warS') q.set('war', 'season');
+  for (const f of FIELDS) if (DR.over[f.key] != null) q.set(f.key, DR.over[f.key]);
+  history.replaceState(null, '', location.pathname + (q.size ? '?' + q : ''));
+}
+function drReadUrl() {
+  const q = new URLSearchParams(location.search);
+  if (LAV_TABS.some(t => t.key === q.get('tab'))) LAV.tab = q.get('tab');
+  if (q.has('war')) LAV.mode = q.get('war') === 'season' ? 'warS' : 'war';
+  LAV.view = Number(q.get('season')) || null;
+  for (const f of FIELDS) { const v = q.has(f.key) ? drClean(f, q.get(f.key)) : null; if (v != null) DR.over[f.key] = v; }
+  return q.get('league') || '';
+}
+
+// ── Start-up ─────────────────────────────────────────────────────────────────
+async function init() {
+  const want = drReadUrl();
+  drDrawTabs();
+  document.getElementById('body').innerHTML = loading('Loading…');
+  document.getElementById('tweak').open = !!Object.keys(DR.over).length;
+  const authP = SharedAuth.init({ chipContainerId: 'auth-chip',
+    onLogin: u => { DR.auth = u; drLoadLeagues(); },
+    onLogout: () => { DR.auth = null; DR.leagues = []; drLoadLeagues(); drPick('sf'); } }).catch(() => null);
+  const state = await drJson(`${API}/sleeper/state/nfl`);
+  if (!state?.season) { document.getElementById('body').innerHTML = errHtml(new Error('The current NFL season could not be loaded. Refresh to try again.')); return; }
+  DR.season = Number(state.season);
+  if (want === '1qb') DR.view = 'oneQb';
+  else if (want) {
+    const lg = await drLeague(want);
+    if (lg) { DR.leagues = [lg]; DR.view = want; }
+    else { DR.over = {}; drErr("That league couldn't be opened, so this is the baseline. ESPN, MFL and Yahoo leagues need you to be signed in."); }
+  }
+  drShow();
+  DR.auth = await authP;
+  drLoadLeagues();
+}
+init();
+</script>
+</body>
+</html>
