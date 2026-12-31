@@ -4,7 +4,7 @@
 //                                 and the stat filters; the page draws the tabs
 //   League Analyzer → Analytics   the compact version, with its own tab pills
 // A new stat view is one entry in LAV_TABS; both hosts pick it up. Dr. Stats adds
-// split-view.js on top, which the analyzer doesn't load.
+// player-stats.js and split-view.js on top, which the analyzer doesn't load.
 const LAV = {
   mount: null, full: false, isBaseline: false, leagueId: null, onState: null, view: null, conds: null, scoring: null, rosterPositions: null, teams: 12, season: null, myPids: null,
   tab: 'value', mode: 'war', pos: 'ALL', q: '', limit: 50, sort: 'war', dir: -1, dPos: 'QB', dSort: 'adj', dDir: 1,
@@ -13,10 +13,10 @@ const LAV = {
 try { if (localStorage.getItem('la_mode') === 'warS') LAV.mode = 'warS'; } catch (_) {}
 
 // `mode`: whether the week by week / season-long switch applies. `own`: the tab has
-// its own seasons, so the shared bar is hidden. `url` / `read`: its part of the URL.
+// its own seasons, so the shared bar is hidden. `noLeague`: league settings don't matter. `url` / `read`: its part of the URL.
 const LAV_TABS = [
   { key: 'value', label: 'Position value', mode: true, draw: () => lavValueHtml() },
-  { key: 'players', label: 'Players', mode: true, draw: () => lavPlayersHtml(), after: () => lavRows() },
+  { key: 'players', label: 'WAR', mode: true, draw: () => lavPlayersHtml(), after: () => lavRows() },
   { key: 'def', label: 'Matchups', draw: () => lavDefHtml() },
 ];
 const lavTab = () => LAV_TABS.find(t => t.key === LAV.tab) || LAV_TABS[0];

@@ -72,3 +72,17 @@
 .spl-games thead th { position: sticky; top: 0; background: var(--card); z-index: 1; }
 .spl-with { color: var(--c-green); } .spl-without { color: var(--c-red); }
 .spl-off { opacity: 0.5; }
+/* Player stats (player-stats.js) */
+.stp-wks .lm-pill { min-width: 34px; padding: 4px 6px; text-align: center; }
+.stp-scroll { max-height: 78vh; overflow: auto; }
+.az-sg.stp-t { border-collapse: separate; border-spacing: 0; }
+.stp-t thead th { position: sticky; top: 27px; z-index: 2; background: var(--card); }
+.stp-t thead .stp-g th { top: 0; height: 27px; padding: 0 7px; border-bottom: 0; text-align: left; color: var(--card-gold); }
+.stp-t .stp-who { position: sticky; left: 0; z-index: 1; background: var(--card); } .stp-t thead .stp-who { z-index: 3; }
+.stp-t .stp-1 { border-left: 1.5px solid rgba(var(--tint),0.2); }
+.stp-t .stp-on { font-weight: 700; }
+.stp-t tbody tr:hover td { background: var(--card-hover); }
+.stp-th { font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; white-space: nowrap; }
+.az-sg-note a { color: var(--card-gold); }
+@media (hover: none) { .stp-hint { display: none; } }
+@media (max-width: 640px) { .stp-t td.stp-who { white-space: normal; min-width: 104px; max-width: 124px; } }

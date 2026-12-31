@@ -12,7 +12,7 @@ const helper = path.join(__dirname, '..', '..', 'sleeper-helper', 'pages');
 const src = [[helper, 'shared-core.js'], [helper, 'shared-utils.js'], [pages, 'league-analytics.js']].map(f => fs.readFileSync(path.join(...f), 'utf8')).join('\n');
 const ctx = { console, URLSearchParams, location: { hostname: 'helper.ffhistorian.com' }, window: { addEventListener() {} } };
 vm.createContext(ctx);
-const E = vm.runInContext(`${src}\n;({ laPhi, laSlots, laWar, laTiers, laDefense, laOtherSlots, laPosTiers, laFill, LA_MATCH, laOppLook, laBaseline, laSplitGames, laSplitLine, laTeammates, laSeasonBar })`, ctx);
+const E = vm.runInContext(`${src}\n;({ laPhi, laSlots, laWar, laTiers, laDefense, laOtherSlots, laPosTiers, laFill, LA_MATCH, laOppLook, laBaseline, laSplitGames, laSplitLine, laTeammates, laSeasonBar, laStatRows, laStatVal, LA_STATS })`, ctx);
 const plain = v => JSON.parse(JSON.stringify(v));
 const worker = import('../src/nfl-log.js');
 const near = (a, b, e = 1e-6) => assert.ok(Math.abs(a - b) < e, `${a} vs ${b}`);
@@ -95,11 +95,11 @@ test('worker: a season with no games yet is empty, a missing week is an error', 
     finally { globalThis.fetch = real; }
   };
   const off = await run({ season: '2027', season_type: 'off', week: 0 }, () => []);
-  assert.equal(off.status, 200); assert.deepEqual(JSON.parse(off.body).weeks, []); assert.ok(off.kv.nfl_log_v2_2027.expirationTtl);
+  assert.equal(off.status, 200); assert.deepEqual(JSON.parse(off.body).weeks, []); assert.ok(off.kv.nfl_log_v3_2027.expirationTtl);
   const on = { season: '2027', season_type: 'regular', week: 5 };
   assert.deepEqual(JSON.parse((await run(on, () => full)).body).weeks, [1, 2, 3, 4]);
   const hole = await run(on, w => w === 3 ? [] : full);
-  assert.equal(hole.status, 502); assert.equal(hole.kv.nfl_log_v2_2027, undefined);
+  assert.equal(hole.status, 502); assert.equal(hole.kv.nfl_log_v3_2027, undefined);
 });
 
 test('worker: only finished weeks, players who played, no rates', async () => {
@@ -204,4 +204,72 @@ test('worker: snap share comes from offensive snaps, or all snaps before 2020', 
   const { weekRows } = await worker, p = { first_name: 'A', last_name: 'B', position: 'WR' };
   const r = weekRows([{ off_snp: 30, st_snp: 9, tm_off_snp: 60 }, { snp: 70, tm_off_snp: 60 }, { st_snp: 9, tm_off_snp: 60 }].map((s, i) => ({ player_id: i, player: p, team: 'KC', opponent: 'LV', stats: { gp: 1, ...s } })));
   assert.deepEqual(r.map(x => x.snap), [50, 100, 0]); assert.deepEqual(r[1].s, {});
+});
+
+// ── Player stats ──
+const extra = import('../src/nfl-extra.js');
+const statOf = (row, pos, key) => E.laStatVal(E.LA_STATS[pos].find(c => c.key === key), row.t);
+
+test('player stats: weeks, team and traded players', async () => {
+  const log = await splitLog(2025, [[1, 'a', 'A', { rec_tgt: 4, rec: 2, rec_yd: 30, rec_yar: 10 }], [2, 'a', 'A', { rec_tgt: 6, rec: 3, rec_yd: 20 }], [3, 'a', 'B', { rec_tgt: 5, rec: 5, rec_yd: 50 }],
+    [1, 'm', 'A', { rec_tgt: 6 }], [4, 'n', 'A', { kr: 1 }, 0]]);
+  const run = o => E.laStatRows([log], {}, { pos: 'WR', weeksIn: l => new Set(l.weeks), ...o });
+  const a = run({ pid: 'a' })[0];
+  assert.equal(a.team, 'A/B'); assert.equal(a.g, 3); assert.equal(statOf(a, 'WR', 'recy'), 100); assert.equal(statOf(a, 'WR', 'yacr'), 1);
+  near(statOf(a, 'WR', 'share'), 71.4); assert.equal(statOf(a, 'WR', 'adot'), null);      // 15 of 21; no air yards file
+  const onA = run({ pid: 'a', team: 'A' })[0];
+  assert.equal(onA.team, 'A'); assert.equal(onA.g, 2); assert.equal(statOf(onA, 'WR', 'recy'), 50);
+  assert.equal(run({ pid: 'a', weeksIn: () => new Set([2, 3]) })[0].g, 2);
+  assert.deepEqual(plain(run({})).map(r => r.pid).sort(), ['a', 'm']);                       // a returner with no touches isn't listed
+});
+
+test('player stats: a game without air yards is left out of ADOT, not counted as zero', async () => {
+  const log = await splitLog(2025, [[1, 'a', 'A', { rec_tgt: 4, rush_att: 5, rush_yac: 12, rush_btkl: 2 }], [2, 'a', 'A', { rec_tgt: 6, rush_att: 5 }]]);
+  const row = rows => { const r = E.laStatRows([log], { 2025: { cols: ['recAir', 'scr', 'yac', 'brk'], rows } }, { pos: 'WR', weeksIn: l => new Set(l.weeks) })[0]; return k => statOf(r, 'RB', k); };
+  assert.equal(row([['a', 1, 40]])('adot'), 10);
+  const v = row([['a', 1, 40, 0, 99, 9], ['a', 2, 20, 0, 8, 1]]);        // only week 2 lacks contact numbers
+  assert.equal(v('adot'), 6); assert.equal(v('yco'), 2); assert.equal(v('mtf'), 3);
+});
+
+test('extra file: matches by name, then by an identical line; ambiguous or unposted games stay out', async () => {
+  const { buildExtra } = await extra, { buildFiles } = await worker;
+  const p = (pid, name, team, s, pos = 'WR') => ({ pid, name, pos, team, opp: 'X', s, snap: 80 });
+  const { log } = buildFiles(2025, { 1: [p('1', 'Mike Evans Jr.', 'LAR', { rec_tgt: 3, rec: 1, rec_yd: 9 }), p('2', 'Gabe Davis', 'BUF', { rec_tgt: 5, rec: 2, rec_yd: 41 }), p('3', 'Q B', 'BUF', { pass_att: 20 }, 'QB'), p('4', 'No Body', 'BUF', { rec_tgt: 1 })],
+    2: [p('1', 'Mike Evans Jr.', 'LAR', { rec_tgt: 3 })] });
+  const n = (id, name, team, att, tgt, rec, yds, passAir, recAir) => ({ id, name, team, week: 1, att, tgt, rec, yds, passAir, recAir });
+  const { extra: x, missed } = buildExtra(plain(log), [n('g1', 'Mike Evans', 'LA', 0, 3, 1, 9, 0, 33), n('g2', 'Gabriel Davis', 'BUF', 0, 5, 2, 41, 0, 70), n('g3', 'Q B', 'BUF', 20, 0, 0, 0, 180, 0)], { 'g3|1': { scr: 4, cpoe: 12.5, cpoeN: 19 } });
+  assert.deepEqual(x.rows, [['1', 1, 0, 33], ['2', 1, 0, 70], ['3', 1, 180, 0, 4, 0, 0, 0, 0, 0, 12.5, 19]]);
+  assert.deepEqual(x.weeks, [1]); assert.equal(missed, 1);
+});
+
+test('extra file: two of a name on one team are told apart by their line', async () => {
+  const { buildExtra } = await extra, log = await splitLog(2022, [[1, 'M Carter', 'NYJ', { rush_att: 7 }]]);
+  const n = (id, car, fdRush) => ({ id, name: 'M Carter', team: 'NYJ', week: 1, att: 0, car, tgt: 0, rec: 0, yds: 0, fdRush });
+  const { extra: x, missed } = buildExtra(log, [n('safety', 0, 0), n('back', 7, 3)]);
+  assert.equal(missed, 0); assert.equal(x.rows[0][2 + x.cols.indexOf('fdRush')], 3);
+});
+
+test('csv cells: quoted commas and doubled quotes', async () => {
+  const { csvCells } = await extra;
+  assert.deepEqual(csvCells('1,"a, b",c'), ['1', 'a, b', 'c']); assert.deepEqual(csvCells('x,"say ""hi"", ok",,'), ['x', 'say hi, ok', '', '']);
+});
+
+test('player stats: without the extra file its totals are unknown, and sack % counts scrambles as dropbacks', async () => {
+  const log = await splitLog(2025, [[1, 'q', 'A', { pass_att: 30, pass_sack: 5 }], [2, 'q', 'A', { pass_att: 40, pass_sack: 1 }]]);
+  const run = x => E.laStatRows([log], x, { pos: 'WR', weeksIn: l => new Set(l.weeks) })[0];
+  assert.equal(statOf(run({}), 'QB', 'pass1d'), null); assert.equal(statOf(run({}), 'QB', 'sackp'), null);
+  const r = run({ 2025: { cols: ['scr', 'fdPass', 'cpoe', 'cpoeN'], rows: [['q', 1, 5, 12, 60, 28], ['q', 2]] } });
+  assert.equal(statOf(r, 'QB', 'pass1d'), 12); assert.equal(statOf(r, 'QB', 'sackp'), 7.4); assert.equal(statOf(r, 'QB', 'cpoe'), 2.1);   // 6 of 81; 60 / 28
+});
+
+test('RYOE: the season line for a full season, his 10-carry games for a stretch, a game in progress taken off', async () => {
+  const { buildExtra } = await extra;
+  const log = await splitLog(2025, [[1, 'r', 'A', { rush_att: 12 }], [2, 'r', 'A', { rush_att: 5 }], [1, 's', 'A', { rush_att: 11 }]]);
+  const n = (id, name, week) => ({ id, name, team: 'A', week, att: 0, tgt: 0, rec: 0, yds: 0 });
+  const g = (id, week, yards, att) => ({ id, week, yards, att });
+  const { extra: x } = buildExtra(log, [n('R', 'r', 1), n('R', 'r', 2), n('S', 's', 1)], {}, {}, [g('R', 0, 30, 37), g('R', 1, 6, 12), g('R', 3, 20, 20), g('S', 1, 4, 11)]);
+  assert.deepEqual(plain(x.ryoe), { r: [10, 17] });
+  const run = (pid, weeks) => statOf(E.laStatRows([log], { 2025: x }, { pos: 'WR', pid, weeksIn: () => new Set(weeks) })[0], 'RB', 'ryoe');
+  assert.equal(run('r', [1, 2]), 10); assert.equal(run('r', [1]), 6); assert.equal(run('r', [2]), null);
+  assert.equal(run('s', [1, 2]), null); assert.equal(run('s', [1]), 4);
 });
