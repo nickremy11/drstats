@@ -15,7 +15,7 @@ try { if (localStorage.getItem('la_mode') === 'warS') LAV.mode = 'warS'; } catch
 const LAV_TABS = [
   { key: 'value', label: 'Position value', mode: true, draw: () => lavValueHtml() },
   { key: 'players', label: 'Players', mode: true, draw: () => lavPlayersHtml(), after: () => lavRows() },
-  { key: 'def', label: 'Points allowed', draw: () => lavDefHtml() },
+  { key: 'def', label: 'Matchups', draw: () => lavDefHtml() },
 ];
 const lavTab = () => LAV_TABS.find(t => t.key === LAV.tab) || LAV_TABS[0];
 
