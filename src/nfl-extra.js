@@ -39,11 +39,21 @@ export function csvCells(line) {
   return out;
 }
 
+// GitHub hosts the files, and Cloudflare's connection to it can fail for a while (525).
+async function download(url, tries = 5) {
+  for (let i = 1; ; i++) {
+    const r = await fetch(url, { headers: { 'User-Agent': 'dr-stats/1.0' } }).catch(e => ({ status: e.message, url }));
+    if (r.ok) return r;
+    r.body?.cancel();
+    if (i === tries || (r.status >= 400 && r.status < 500 && r.status !== 429)) throw new Error(`nflverse answered ${r.status} for ${url.split('/').pop()} (${new URL(r.url || url).hostname}, try ${i})`);
+    await new Promise(s => setTimeout(s, 400 * 2 ** (i - 1)));
+  }
+}
+
 // Read a CSV as it downloads (a season's play-by-play is 85 MB unzipped, about a
 // second's work). `row` gets a getter by column name.
 async function eachRow(url, row) {
-  const r = await fetch(url, { headers: { 'User-Agent': 'dr-stats/1.0' } });
-  if (!r.ok) throw new Error(`nflverse answered ${r.status} for ${url.split('/').pop()}`);
+  const r = await download(url);
   const text = (url.endsWith('.gz') ? r.body.pipeThrough(new DecompressionStream('gzip')) : r.body).pipeThrough(new TextDecoderStream());
   let rest = '', at = null;
   const line = l => {
