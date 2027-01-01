@@ -10,6 +10,7 @@ const STP = {
   conds: {},                // {pass: [{key, op, val}], …}
   sort: {}, limit: 50,      // sort: {pass: {key, dir}, …}
   logs: [], extras: {}, seq: 0, shift: null,
+  menu: null,               // the open dropdown: 'pos' | 'yrs' | 'wks'
 };
 const STP_WEEKS = 18;
 const STP_TABLES = { pass: 'Passing', rush: 'Rushing', rec: 'Receiving' };
@@ -69,24 +70,35 @@ function stpForm() {
   if (STP.team && !teams.includes(STP.team)) teams.push(STP.team);
   const cols = LA_STATS[STP.table], opt = (v, l, on) => `<option value="${esc(v)}"${on ? ' selected' : ''}>${esc(l)}</option>`;
   const on = w => !!ws.set?.includes(w);
+  // A dropdown: what's chosen on the button, whole choices (they close it) over single ones.
+  const menu = (k, label, now, presets, singles, hint = '') => { const open = STP.menu === k; return `<div class="la-season stp-dd"><span id="stp-l-${k}">${label}</span>
+      <button class="mrg-select stp-dd-btn" id="stp-b-${k}" aria-expanded="${open}" aria-labelledby="stp-l-${k} stp-b-${k}" onclick="stpMenu('${k}')"><span>${now}</span> ▾</button>
+      ${open ? `<div class="stp-dd-box" role="group" aria-labelledby="stp-l-${k}"><div class="la-pills">${presets}</div><div class="la-pills stp-dd-one">${singles}</div>${hint}</div>` : ''}</div>`; };
+  const whole = (on, call, label, tip) => pill(on, `STP.menu=null;${call}`, label, tip);
+  const held = el.contains(document.activeElement) && document.activeElement.closest('.stp-dd') ? document.activeElement : null;
+  const nowYrs = years.length === all.length ? `All since ${LA_FIRST_SEASON}` : stpRanges([...years].reverse(), '–', ', ');
   el.innerHTML = `<div class="la-bar"><div class="la-pills" role="group" aria-label="Table">${Object.entries(STP_TABLES).map(([k, l]) => pill(STP.table === k, `stpTab('${k}')`, l)).join('')}</div>
-      ${STP.pid ? '' : `<div class="la-pills" role="group" aria-label="Position">${pill(!STP.pos, 'stpPos()', 'All positions')}${LA_POS.map(p => pill(!!STP.pos?.includes(p), `stpPos('${p}')`, p)).join('')}</div>`}
       <div class="spl-find"><input class="la-search" id="stp-q" type="search" autocomplete="off" aria-label="Find a player" placeholder="Find a player" value="${esc(STP.who?.name || '')}"
         oninput="stpFind(this.value)" onfocus="stpWarm();this.select()" onkeydown="stpKey(event)" onblur="setTimeout(stpFindClose, 150)"><div class="spl-list" id="stp-list" hidden></div></div>
-      ${STP.pid ? '<button class="lm-pill" onclick="stpClear()">✕ Back to everyone</button>' : ''}
+      ${STP.pid ? '<button class="lm-pill" onclick="stpClear()">✕ Back to everyone</button>' : ''}</div>
+    <div class="la-bar">${STP.pid ? '' : menu('pos', 'Position', STP.pos ? STP.pos.join(', ') : 'All', whole(!STP.pos, 'stpPos()', 'All positions'), LA_POS.map(p => pill(!!STP.pos?.includes(p), `stpPos('${p}')`, p)).join(''))}
+      ${menu('yrs', 'Seasons', nowYrs, whole(lastY(1), 'stpLast(1)', 'This season') + whole(lastY(3), 'stpLast(3)', 'Last 3') + whole(years.length === all.length, `stpLast(${all.length})`, `All since ${LA_FIRST_SEASON}`),
+        all.map(y => pill(years.includes(y), `stpYear(${y})`, y)).join(''))}
+      ${menu('wks', 'Weeks', ws.set ? stpRanges(ws.set, '–', ', ') : ws.last ? `Last ${ws.last}` : 'All', whole(!ws.set && !ws.last, 'stpWeeks({last:0})', 'All') + [4, 6, 8].map(n => whole(ws.last === n, `stpWeeks({last:${n}})`, `Last ${n}`, `The last ${n} weeks of each season chosen`)).join(''),
+        Array.from({ length: STP_WEEKS }, (_, i) => pill(on(i + 1), `stpWeek(${i + 1}, event)`, i + 1)).join(''), '<p class="az-sg-meta stp-hint">Click one, then Shift-click another for a stretch</p>')}
       <label class="la-season">Team <select class="mrg-select" onchange="stpTeam(this.value)">${opt('', 'All teams', !STP.team)}${teams.map(t => opt(t, t, t === STP.team)).join('')}</select></label></div>
-    <div class="spl-row"><span class="spl-lbl">Seasons</span><div class="la-pills">${pill(lastY(1), 'stpLast(1)', 'This season')}${pill(lastY(3), 'stpLast(3)', 'Last 3')}${pill(years.length === all.length, `stpLast(${all.length})`, `All since ${LA_FIRST_SEASON}`)}</div>
-      <div class="la-pills" role="group" aria-label="Single seasons">${all.map(y => pill(years.includes(y), `stpYear(${y})`, y)).join('')}</div></div>
-    <div class="spl-row"><span class="spl-lbl">Weeks</span><div class="la-pills">${pill(!ws.set && !ws.last, 'stpWeeks({last:0})', 'All')}${[4, 6, 8].map(n => pill(ws.last === n, `stpWeeks({last:${n}})`, `Last ${n}`, `The last ${n} weeks of each season chosen`)).join('')}</div>
-      <div class="la-pills stp-wks" role="group" aria-label="Single weeks">${Array.from({ length: STP_WEEKS }, (_, i) => pill(on(i + 1), `stpWeek(${i + 1}, event)`, i + 1)).join('')}</div>
-      <span class="az-sg-meta stp-hint">Click one, then Shift-click another for a stretch</span></div>
     <div class="la-bar la-conds" style="margin-bottom:0">${stpConds().map((c, i) => `<span class="la-cond">
       <select class="mrg-select" aria-label="Stat" onchange="stpCond(${i},'key',this.value)">${opt('g', 'Games', c.key === 'g')}${[...new Set(cols.map(x => x.group))].map(g => `<optgroup label="${g}">${cols.filter(x => x.group === g).map(x => opt(x.key, x.group === 'Fumbles' ? 'Fumbles lost' : x.label, x.key === c.key)).join('')}</optgroup>`).join('')}</select>
       <select class="mrg-select" aria-label="Comparison" onchange="stpCond(${i},'op',this.value)">${Object.keys(LAV_OPS).map(o => opt(o, o, o === c.op)).join('')}</select>
       <input class="la-search la-num" type="number" step="any" placeholder="any" aria-label="Value" value="${esc(c.val)}" oninput="stpCond(${i},'val',this.value)">
       <button class="la-x" aria-label="Remove this filter" onclick="stpCondDel(${i})">✕</button></span>`).join('')}
       <button class="lm-pill" onclick="stpCondAdd()">+ Stat filter</button></div>`;
+  // The form was just redrawn: put the keyboard back where it was, or on the closed menu's button.
+  if (held) ([...el.querySelectorAll('.stp-dd button')].find(b => b.getAttribute('onclick') === held.getAttribute('onclick')) || document.getElementById(held.closest('.stp-dd').querySelector('.stp-dd-btn').id))?.focus();
 }
+function stpMenu(k) { STP.menu = STP.menu === k ? null : k; stpForm(); }
+document.addEventListener('pointerdown', e => { if (STP.menu && !e.target.closest?.('.stp-dd')) { STP.menu = null; document.querySelectorAll('.stp-dd-box').forEach(b => b.remove()); document.querySelectorAll('.stp-dd-btn').forEach(b => b.setAttribute('aria-expanded', 'false')); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && STP.menu) stpMenu(STP.menu); });
 function stpTab(k) { STP.table = k; STP.sort.touched = false; stpDraw(); stpChanged(); }
 // From "all" a click picks one; after that it adds or removes, like the weeks.
 function stpPos(p) {
