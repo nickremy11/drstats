@@ -365,7 +365,7 @@ const LA_SPLIT_RUSH = ['Rushing', [['ra', 'Rush attempts', 1, laPer('rush_att')]
   ['ry', 'Rush yards', 1, laPer('rush_yd')], ['ypc', 'Yards per carry', 2, laPart('rush_yd', 'rush_att')], LA_SPLIT_RTD]];
 const LA_SPLIT_REC = ['Receiving', [['tgt', 'Targets', 1, laPer('rec_tgt')], ['share', 'Target share', '%', laPart('rec_tgt', 'teamTgt', 100)], ['ashare', 'Air yards share', '%', laPart('x.recAir', 'teamAir', 100)],
   ['rzt', 'Red zone targets', 2, laPart('x.rzTgt', 'xGames')], ['rec', 'Receptions', 1, laPer('rec')], ['recy', 'Receiving yards', 1, laPer('rec_yd')],
-  ['yptpa', 'Yards per team pass attempt', 2, laPart('rec_yd', 'teamAtt')], ['adot', 'ADOT', 1, laPart('x.recAir', 'xTgt')], ['rectd', 'Receiving TDs', 2, laPer('rec_td')]]];
+  ['ypr', 'Yards per reception', 2, laPart('rec_yd', 'rec')], ['yptpa', 'Yards per team pass attempt', 2, laPart('rec_yd', 'teamAtt')], ['adot', 'ADOT', 1, laPart('x.recAir', 'xTgt')], ['rectd', 'Receiving TDs', 2, laPer('rec_td')]]];
 const LA_SPLIT_STATS = {
   QB: [LA_SPLIT_PASS, LA_SPLIT_RUSH, ['Overall', [LA_SPLIT_SNAP, LA_SPLIT_PTS]]],
   RB: [LA_SPLIT_RUSH, LA_SPLIT_REC, ['Overall', [LA_SPLIT_SNAP, LA_SPLIT_TD, LA_SPLIT_PTS]]],
