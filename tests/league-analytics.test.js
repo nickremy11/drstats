@@ -200,6 +200,21 @@ test('splits: per-game line, target share over team targets, and the teammate li
   assert.deepEqual(plain(E.laTeammates([log], 'a')).map(m => [m.pid, m.with, m.without]), [['b', 1, 1], ['c', 1, 1]]);
 });
 
+test('splits: shares, YPTPA and air yards use the right games', async () => {
+  const log = await splitLog(2025, [[1, 'a', 'A', { rec_tgt: 4, rec_yd: 40, rush_att: 5, rush_yd: 30, rush_td: 1 }, 60], [2, 'a', 'A', { rec_tgt: 6, rec_yd: 60, rec_td: 1 }, 80], [3, 'a', 'A', {}, 10],
+    [1, 'q', 'A', { pass_att: 20, pass_cmp: 15, rush_att: 5 }], [2, 'q', 'A', { pass_att: 30, pass_cmp: 15 }], [3, 'q', 'A', { pass_att: 50 }]]);
+  const line = (rows, pos = 'RB', pid = 'a') => plain(E.laSplitLine(E.laSplitGames([log], pid, 'zz', { apart: true, scoring: PT, extras: !rows ? {} : { 2025: { cols: ['recAir', 'rzTgt', 'passAir', 'fdPass'], rows } } }), pos));
+  const l = line([['a', 1, 30, 2], ['a', 2, 60, 1], ['q', 1, 30, 0, 160, 8], ['q', 2, 0, 0, 240, 12], ['q', 3]]);
+  near(l.snap, 50); near(l.rshare, 50); near(l.ypc, 6); near(l.rtd, 1 / 3); near(l.rectd, 1 / 3); near(l.yptpa, 1);
+  near(l.ashare, 22.5); near(l.adot, 9); near(l.rzt, 1);                       // week 3: no touches, so zero, and it counts as a game
+  const gap = line([['a', 1, 30, 2], ['q', 1, 0, 0, 60]]);                      // weeks 2 and 3 not in the file: left out, not zero
+  near(gap.ashare, 50); near(gap.adot, 7.5); near(gap.rzt, 2);
+  const none = line();
+  assert.equal(none.ashare, null); assert.equal(none.adot, null); assert.equal(none.rzt, null); near(none.rec, 0);
+  const q = line([['q', 1, 0, 0, 160, 8], ['q', 2, 0, 0, 240, 12]], 'QB', 'q');
+  near(q.pa, 100 / 3); near(q.pc, 10); near(q.cmpp, 30); near(q.padot, 8); near(q.p1d, 10);
+});
+
 test('worker: snap share comes from offensive snaps, or all snaps before 2020', async () => {
   const { weekRows } = await worker, p = { first_name: 'A', last_name: 'B', position: 'WR' };
   const r = weekRows([{ off_snp: 30, st_snp: 9, tm_off_snp: 60 }, { snp: 70, tm_off_snp: 60 }, { st_snp: 9, tm_off_snp: 60 }].map((s, i) => ({ player_id: i, player: p, team: 'KC', opponent: 'LV', stats: { gp: 1, ...s } })));

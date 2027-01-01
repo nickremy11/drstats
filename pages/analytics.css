@@ -69,6 +69,7 @@
 .spl-warn { margin: 0 0 12px; font-size: 0.88rem; color: var(--c-amber); font-weight: 600; }
 .az-sg.spl-t { max-width: 760px; min-width: 0; font-size: 0.95rem; }
 .spl-t th small { display: block; margin-top: 3px; font-family: var(--font-body), serif; font-size: 0.75rem; letter-spacing: 0; text-transform: none; }
+.spl-t .spl-grp th { padding-top: 14px; text-align: left; color: var(--card-gold); }
 .spl-games { max-height: 520px; overflow-y: auto; }
 .spl-games thead th { position: sticky; top: 0; background: var(--card); z-index: 1; }
 .spl-with { color: var(--c-green); } .spl-without { color: var(--c-red); }
@@ -93,3 +94,9 @@
 .az-sg-note a { color: var(--card-gold); }
 @media (hover: none) { .stp-hint { display: none; } }
 @media (max-width: 640px) { #stp-form { position: relative; } .stp-dd { position: static; } .stp-dd-box { top: auto; left: 10px; right: 10px; width: auto; max-width: none; align-self: flex-end; transform: translateY(100%); } .stp-t td.stp-who { white-space: normal; min-width: 104px; max-width: 124px; } }
+@media (max-width: 600px) {          /* all four columns on a phone: long labels wrap */
+  .az-sg.spl-t { font-size: 0.85rem; }
+  .az-sg.spl-t td.la-l { white-space: normal; }
+  .az-sg.spl-t th, .az-sg.spl-t td { padding-left: 4px; padding-right: 4px; }
+  .az-sg.spl-t thead th { letter-spacing: 0; }
+}
