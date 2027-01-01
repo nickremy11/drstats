@@ -24,6 +24,24 @@ const lavTab = () => LAV_TABS.find(t => t.key === LAV.tab) || LAV_TABS[0];
 const lavNum = (v, d = 2) => v == null ? '–' : (v < 0 ? '−' : '') + Math.abs(v).toFixed(d);
 const lavPct = v => Math.round(v * 100) + '%';
 const lavChip = p => `<span class="rs-pos rs-pos-${p}">${p}</span>`;
+// Team boxes: [fill, outline + text]. Team colours, a few lightened or swapped for
+// white or silver so the letters read at 4.5:1 or better (tests check it).
+const LAV_TEAM = {
+  ARI: ['#97233f', '#ffffff'], ATL: ['#101820', '#f5566a'], BAL: ['#241773', '#d9b64a'], BUF: ['#00338d', '#ffffff'],
+  CAR: ['#0085ca', '#0b1116'], CHI: ['#0b162a', '#f26522'], CIN: ['#fb4f14', '#000000'], CLE: ['#311d00', '#ff6a33'],
+  DAL: ['#003594', '#c3cacf'], DEN: ['#002244', '#ff6d38'], DET: ['#0070ad', '#ffffff'], GB: ['#203731', '#ffb612'],
+  HOU: ['#03202f', '#f5566a'], IND: ['#ffffff', '#002c5f'], JAX: ['#101820', '#1fb0c2'], KC: ['#c8102e', '#ffe48a'],
+  LAC: ['#ffc20e', '#002a5e'], LAR: ['#003594', '#ffd100'], LV: ['#000000', '#a5acaf'], MIA: ['#00757d', '#ffffff'],
+  MIN: ['#4f2683', '#ffc62f'], NE: ['#002244', '#b0b7bc'], NO: ['#d3bc8d', '#101820'], NYG: ['#0b2265', '#ffffff'],
+  NYJ: ['#125740', '#ffffff'], PHI: ['#004c54', '#c4cbcf'], PIT: ['#101820', '#ffb612'], SEA: ['#002244', '#69be28'],
+  SF: ['#aa0000', '#e6cf9c'], TB: ['#c20a17', '#ffffff'], TEN: ['#4b92db', '#0a1a30'], WAS: ['#5a1414', '#ffb612'],
+};
+LAV_TEAM.OAK = LAV_TEAM.LV;
+// "LV/MIN" (traded during the season) is two boxes.
+const lavTeam = t => String(t || '').split('/').filter(Boolean).map(x => {
+  const c = LAV_TEAM[x];
+  return c ? `<span class="la-team" style="background:${c[0]};color:${c[1]}">${esc(x)}</span>` : esc(x);
+}).join(' ');
 const lavKey = k => LAV.mode === 'warS' && (k === 'war' || k === 'porp' || k === 'rank') ? k + 'S' : k;   // week by week or season-long
 const lavBase = p => LAV.base.players[p.pid]?.[lavKey('war')] ?? 0;
 // Shading: 0 is plain, the table's highest value full green, its lowest full red,
@@ -196,7 +214,7 @@ function lavRows() {
   const count = document.getElementById('la-count');
   if (count) count.textContent = `${list.length} player${list.length === 1 ? '' : 's'}`;
   document.getElementById('la-rows').innerHTML = list.slice(0, LAV.limit).map((p, i) => `<tr class="la-row${LAV.myPids?.has(p.pid) ? ' la-mine' : ''}" onclick="laPop(${jsArg(p.pid)})">
-      <td>${i + 1}</td><td class="la-l">${lavChip(p.pos)} <button class="la-name">${esc(p.name)}</button> <span class="az-sg-meta">${esc(p.team || '')} · ${p.pos}${p[lavKey('rank')]}</span></td>
+      <td>${i + 1}</td><td class="la-l">${lavChip(p.pos)} <button class="la-name">${esc(p.name)}</button> <span class="az-sg-meta">${lavTeam(p.team)} · ${p.pos}${p[lavKey('rank')]}</span></td>
       <td><b>${lavNum(p[k])}</b></td><td>${lavNum(p[k] / p.g, 3)}</td>${lavDeltaTd(p[k] - lavBase(p), range)}<td>${lavNum(p[lavKey('porp')], 1)}</td><td>${p.g}</td><td>${lavNum(p.ppg, 1)}</td>
       <td>${lavPct(p.usable)}</td><td>${lavPct(p.strong)}</td></tr>`).join('') || `<tr><td colspan="10">No player matches.</td></tr>`;
   document.getElementById('la-morebtn').innerHTML = list.length > LAV.limit ? `<button class="lm-pill" onclick="LAV.limit+=100;lavRows()">Show more (${list.length - LAV.limit} left)</button>` : '';
@@ -221,7 +239,7 @@ function lavDefHtml() {
   };
   return `<div class="az-sg-card"><div class="az-sg-hdr"><h2>Adjusted Points Allowed</h2><span class="az-sg-meta">green = easier matchup, red = tougher · #1 is the toughest defense</span></div>
     <div class="az-sg-scroll"><table class="az-sg la-t la-def"><thead><tr><th class="la-l la-sort" onclick="lavDefSort('team')">Defense${arrow('team')}</th>${LA_POS.map(p => `<th class="la-sort" onclick="lavDefSort('${p}')">vs ${p}${arrow(p)}</th>`).join('')}</tr></thead>
-    <tbody>${teams.map(t => `<tr><td class="la-l"><b>${esc(t)}</b></td>${LA_POS.map(p => cell(t, p)).join('')}</tr>`).join('')}</tbody></table></div>
+    <tbody>${teams.map(t => `<tr><td class="la-l">${lavTeam(t)}</td>${LA_POS.map(p => cell(t, p)).join('')}</tr>`).join('')}</tbody></table></div>
     <p class="az-sg-note">For each game: what the offense's position group scored, minus its average in its other games. The number is the average over the defense's games, in this league's scoring.${LAV.full ? '' : ' These numbers also color the opponents in Lineups and on the Scoreboard, on the same scale.'}</p></div>`;
 }
 function lavDefSort(k) {
@@ -239,7 +257,7 @@ function laPop(pid) {
   const el = document.createElement('div');
   el.className = 'la-pop';
   el.innerHTML = `<div class="la-pop-card" role="dialog" aria-modal="true" aria-label="${esc(p.name)}">
-      <div class="la-pop-hd">${lavChip(p.pos)} <h2>${esc(p.name)}</h2><span class="az-sg-meta">${esc(p.team || '')}</span><button class="la-x" aria-label="Close" onclick="laPopClose()">✕</button></div>
+      <div class="la-pop-hd">${lavChip(p.pos)} <h2>${esc(p.name)}</h2><span class="az-sg-meta">${lavTeam(p.team)}</span><button class="la-x" aria-label="Close" onclick="laPopClose()">✕</button></div>
       <div id="la-pop-body"></div></div>`;
   el.addEventListener('mousedown', e => { if (e.target === el) laPopClose(); });
   LAV.pop = { el, pid, season: LAV.res.season, back: document.activeElement };
@@ -279,7 +297,7 @@ function lavPopDraw() {
   for (let y = LAV.latest; y >= first; y--) {
     const c = LAV.career[y], p = c?.res?.players[pid], b = c?.base?.players[pid];
     rows.push(!p ? `<tr><td class="la-l"><b>${y}</b></td><td colspan="9" class="la-l az-sg-meta">${!c ? 'Loading…' : c.err ? 'Could not be loaded. Reopen to try again.' : 'Did not play'}</td></tr>`
-      : `<tr class="la-row${y === season ? ' la-cur' : ''}" onclick="laPopSeason(${y})"><td class="la-l"><button class="la-name"><b>${y}</b></button> <span class="az-sg-meta">${esc(p.team || '')}</span></td>
+      : `<tr class="la-row${y === season ? ' la-cur' : ''}" onclick="laPopSeason(${y})"><td class="la-l"><button class="la-name"><b>${y}</b></button> <span class="az-sg-meta">${lavTeam(p.team)}</span></td>
         <td><b>${lavNum(p[k])}</b></td><td>${lavNum(p[k] / p.g, 3)}</td>${lavDeltaTd(p[k] - (b?.[k] ?? 0), range)}<td>${p.pos}${p[lavKey('rank')]}</td><td>${lavNum(p[lavKey('porp')], 1)}</td><td>${p.g}</td><td>${lavNum(p.ppg, 1)}</td><td>${lavPct(p.usable)}</td><td>${lavPct(p.strong)}</td></tr>`);
   }
   const cur = LAV.career[season].res, me = cur.players[pid];

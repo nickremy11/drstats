@@ -273,3 +273,18 @@ test('RYOE: the season line for a full season, his 10-carry games for a stretch,
   assert.equal(run('r', [1, 2]), 10); assert.equal(run('r', [1]), 6); assert.equal(run('r', [2]), null);
   assert.equal(run('s', [1, 2]), null); assert.equal(run('s', [1]), 4);
 });
+
+test('team boxes: all 32 teams (and OAK), readable text, a traded player gets two', () => {
+  const view = fs.readFileSync(path.join(pages, 'analytics-view.js'), 'utf8');
+  const c = { esc: x => x }; vm.createContext(c);
+  const { LAV_TEAM, lavTeam } = vm.runInContext(view.slice(view.indexOf('const LAV_TEAM'), view.indexOf('const lavKey')) + ';({ LAV_TEAM, lavTeam })', c);
+  assert.equal(Object.keys(LAV_TEAM).length, 33);
+  const lum = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+    .reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+  for (const [t, [bg, fg]] of Object.entries(LAV_TEAM)) {
+    const [hi, lo] = [lum(bg), lum(fg)].sort((a, b) => b - a), r = (hi + 0.05) / (lo + 0.05);
+    assert.ok(r >= 4.5, `${t} ${r.toFixed(2)}`);
+  }
+  assert.equal(lavTeam('LV/MIN').split('la-team').length, 3);
+  assert.equal(lavTeam(''), ''); assert.equal(lavTeam('XXX'), 'XXX');
+});

@@ -76,7 +76,7 @@ function splFind(q) {
   SPL.find = q;
   const list = document.getElementById('spl-list'), hits = splMatches(q);
   list.hidden = normName(q).length < 2;
-  list.innerHTML = hits.map(m => `<button type="button" onmousedown="event.preventDefault()" onclick="splA(${jsArg(m.pid)})">${lavChip(m.pos)} ${esc(m.name)} <span class="az-sg-meta">${esc(m.team || '')}</span></button>`).join('')
+  list.innerHTML = hits.map(m => `<button type="button" onmousedown="event.preventDefault()" onclick="splA(${jsArg(m.pid)})">${lavChip(m.pos)} ${esc(m.name)} <span class="az-sg-meta">${lavTeam(m.team)}</span></button>`).join('')
     || '<p class="az-sg-note">Nobody by that name in these seasons.</p>';
 }
 function splKey(e) {

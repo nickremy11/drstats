@@ -189,7 +189,7 @@ function stpTable() {
     <div class="az-sg-scroll stp-scroll"><table class="az-sg la-t stp-t"><thead>
       <tr class="stp-g"><th class="stp-who"></th><th colspan="3"></th>${groups.map(g => `<th class="stp-1" colspan="${cols.filter(c => c.group === g).length}">${g}</th>`).join('')}</tr>
       <tr>${th('name', 'Player', 'Player', 'la-l stp-who')}${th('season', 'Year', 'Season')}${th('team', 'Team', 'The team or teams he played for in these weeks')}${th('g', 'G', 'Games played on offense')}${cols.map(c => th(c.key, c.label, c.tip, first.has(c.key) ? 'stp-1' : '')).join('')}</tr></thead>
-    <tbody>${rows.slice(0, STP.limit).map(r => `<tr><td class="la-l stp-who">${STP.pid ? esc(r.name) : `<button class="la-name" title="Every season of his" onclick="stpPick(${jsArg(r.pid)})">${esc(r.name)}</button>`}</td><td>${r.season}</td><td>${esc(r.team)}</td><td>${r.g}</td>${cols.map(c => {
+    <tbody>${rows.slice(0, STP.limit).map(r => `<tr><td class="la-l stp-who">${STP.pid ? esc(r.name) : `<button class="la-name" title="Every season of his" onclick="stpPick(${jsArg(r.pid)})">${esc(r.name)}</button>`}</td><td>${r.season}</td><td>${lavTeam(r.team)}</td><td>${r.g}</td>${cols.map(c => {
       const v = laStatVal(c, r.t);
       return `<td class="${first.has(c.key) ? 'stp-1' : ''}${c.key === s.key ? ' stp-on' : ''}">${v == null ? '–' : (v < 0 ? '−' : v > 0 && c.sign ? '+' : '') + Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: c.dp, maximumFractionDigits: c.dp }) + (c.pct ? '%' : '')}</td>`; }).join('')}</tr>`).join('')
       || `<tr><td class="la-l" colspan="${cols.length + 4}">${STP.pid ? 'No games in these seasons and weeks.' : 'No player matches. Try fewer filters or more weeks.'}</td></tr>`}</tbody></table></div>

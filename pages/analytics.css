@@ -18,6 +18,7 @@
 .la-t { font-size: 0.85rem; width: 100%; }
 .la-t th.la-l, .la-t td.la-l { text-align: left; }
 .la-t .rs-pos, .la-pop .rs-pos, .az-sg-hdr .rs-pos { font-size: 0.68rem; font-weight: 700; padding: 2px 6px; min-width: 30px; text-align: center; }
+.la-team { display: inline-block; box-sizing: border-box; min-width: 40px; padding: 1px 5px; border: 1.5px solid currentColor; border-radius: 4px; font-size: 0.72rem; font-weight: 700; line-height: 1.35; text-align: center; }
 .la-sort { cursor: pointer; user-select: none; }
 .la-row { cursor: pointer; }
 .la-row:hover td, .la-cur td { background: var(--card-hover); }
