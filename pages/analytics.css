@@ -86,6 +86,7 @@
 .stp-t .stp-n { position: sticky; left: 0; z-index: 1; box-sizing: border-box; width: 44px; min-width: 44px; max-width: 44px; padding-left: 3px; padding-right: 3px; background: var(--card); }
 .stp-t .stp-who { position: sticky; left: 44px; z-index: 1; background: var(--card); } .stp-t thead .stp-who, .stp-t thead .stp-n { z-index: 3; }
 .stp-t .stp-1 { border-left: 1.5px solid rgba(var(--tint),0.2); }
+.stp-t tr.stp-yr td { border-top: 1.5px solid rgba(var(--tint),0.35); }
 .stp-t .stp-on { font-weight: 700; }
 .stp-t tbody tr:hover td { background: var(--card-hover); }
 .stp-th { font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; white-space: nowrap; }

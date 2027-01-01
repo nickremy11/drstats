@@ -214,12 +214,13 @@ test('player stats: weeks, team and traded players', async () => {
   const log = await splitLog(2025, [[1, 'a', 'A', { rec_tgt: 4, rec: 2, rec_yd: 30, rec_yar: 10 }], [2, 'a', 'A', { rec_tgt: 6, rec: 3, rec_yd: 20 }], [3, 'a', 'B', { rec_tgt: 5, rec: 5, rec_yd: 50 }],
     [1, 'm', 'A', { rec_tgt: 6 }], [4, 'n', 'A', { kr: 1 }, 0]]);
   const run = o => E.laStatRows([log], {}, { table: 'rec', pos: ['WR'], weeksIn: l => new Set(l.weeks), ...o });
-  const a = run({ pid: 'a' })[0];
+  const a = run({ pids: ['a'] })[0];
   assert.equal(a.team, 'A/B'); assert.equal(a.g, 3); assert.equal(statOf(a, 'rec', 'recy'), 100); assert.equal(statOf(a, 'rec', 'yacr'), 1);
   near(statOf(a, 'rec', 'share'), 71.4); assert.equal(statOf(a, 'rec', 'adot'), null);      // 15 of 21; no air yards file
-  const onA = run({ pid: 'a', team: 'A' })[0];
+  const onA = run({ pids: ['a'], team: 'A' })[0];
   assert.equal(onA.team, 'A'); assert.equal(onA.g, 2); assert.equal(statOf(onA, 'rec', 'recy'), 50);
-  assert.equal(run({ pid: 'a', weeksIn: () => new Set([2, 3]) })[0].g, 2);
+  assert.equal(run({ pids: ['a'], weeksIn: () => new Set([2, 3]) })[0].g, 2);
+  assert.deepEqual(plain(run({ pids: ['m', 'a', 'zz'] })).map(r => r.pid), ['m', 'a']);        // two compared, an unknown one skipped
   assert.deepEqual(plain(run({})).map(r => r.pid).sort(), ['a', 'm']);                       // a returner with no touches isn't listed
 });
 
@@ -285,7 +286,7 @@ test('RYOE: the season line for a full season, his 10-carry games for a stretch,
   const g = (id, week, yards, att) => ({ id, week, yards, att });
   const { extra: x } = buildExtra(log, [n('R', 'r', 1), n('R', 'r', 2), n('S', 's', 1)], {}, {}, [g('R', 0, 30, 37), g('R', 1, 6, 12), g('R', 3, 20, 20), g('S', 1, 4, 11)]);
   assert.deepEqual(plain(x.ryoe), { r: [10, 17] });
-  const run = (pid, weeks) => statOf(E.laStatRows([log], { 2025: x }, { table: 'rush', pid, weeksIn: () => new Set(weeks) })[0], 'rush', 'ryoe');
+  const run = (pid, weeks) => statOf(E.laStatRows([log], { 2025: x }, { table: 'rush', pids: [pid], weeksIn: () => new Set(weeks) })[0], 'rush', 'ryoe');
   assert.equal(run('r', [1, 2]), 10); assert.equal(run('r', [1]), 6); assert.equal(run('r', [2]), null);
   assert.equal(run('s', [1, 2]), null); assert.equal(run('s', [1]), 4);
 });

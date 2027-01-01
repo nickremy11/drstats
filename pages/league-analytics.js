@@ -349,14 +349,14 @@ function laSplitLine(games, pos) {
 // Sleeper's weekly lines still do.
 const laVoided = (season, w, team) => season === 2022 && w === 17 && (team === 'BUF' || team === 'CIN');
 const teamsOf = games => new Set(games.filter(g => g.played).map(g => g.team)).size;
-// table: 'pass' | 'rush' | 'rec', who did any of it. pos: ['WR', 'TE'], or null for everyone.
+// table: 'pass' | 'rush' | 'rec', who did any of it. pos: ['WR', 'TE'], or null for everyone. pids: only these players.
 const LA_ST_MIN = { pass: 'pass_att', rush: 'rush_att', rec: 'rec_tgt' };
-function laStatRows(logs, extras, { table, pos = null, team = '', pid = '', weeksIn }) {
+function laStatRows(logs, extras, { table, pos = null, team = '', pids = [], weeksIn }) {
   const out = [];
   for (const log of logs) {
     const ix = laSplitIndex(log), weeks = weeksIn(log), more = {}, file = extras[log.season], full = log.weeks.every(w => weeks.has(w));
     for (const r of file?.rows || []) more[r[0] + '|' + r[1]] = Object.fromEntries(file.cols.map((c, i) => [c, r[i + 2] || 0]));
-    for (const id of pid ? [pid] : Object.keys(ix.by)) {
+    for (const id of pids.length ? pids : Object.keys(ix.by)) {
       const [name, p] = log.players[id] || [];
       if (!p || (pos && !pos.includes(p))) continue;
       const t = { teamTgt: 0, teamAtt: 0 }, teams = [];
