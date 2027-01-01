@@ -238,8 +238,8 @@ function lavDefHtml() {
     return `<td${lavShade(x.adj, range[p])} title="${esc(`${t} vs ${p}s: ${x.raw.toFixed(1)} points allowed a game over ${x.g} games`)}"><b>${laSigned(x.adj)}</b> <span class="la-rk">#${x.rank}</span><div class="la-raw">${x.raw.toFixed(1)} a game</div></td>`;
   };
   return `<div class="az-sg-card"><div class="az-sg-hdr"><h2>Adjusted Points Allowed</h2><span class="az-sg-meta">green = easier matchup, red = tougher · #1 is the toughest defense</span></div>
-    <div class="az-sg-scroll"><table class="az-sg la-t la-def"><thead><tr><th class="la-l la-sort" onclick="lavDefSort('team')">Defense${arrow('team')}</th>${LA_POS.map(p => `<th class="la-sort" onclick="lavDefSort('${p}')">vs ${p}${arrow(p)}</th>`).join('')}</tr></thead>
-    <tbody>${teams.map(t => `<tr><td class="la-l">${lavTeam(t)}</td>${LA_POS.map(p => cell(t, p)).join('')}</tr>`).join('')}</tbody></table></div>
+    <div class="az-sg-scroll"><table class="az-sg la-t la-def"><thead><tr><th class="la-n" title="Place in the current sort">#</th><th class="la-l la-sort" onclick="lavDefSort('team')">Defense${arrow('team')}</th>${LA_POS.map(p => `<th class="la-sort" onclick="lavDefSort('${p}')">vs ${p}${arrow(p)}</th>`).join('')}</tr></thead>
+    <tbody>${teams.map((t, i) => `<tr><td class="la-n">${i + 1}</td><td class="la-l">${lavTeam(t)}</td>${LA_POS.map(p => cell(t, p)).join('')}</tr>`).join('')}</tbody></table></div>
     <p class="az-sg-note">For each game: what the offense's position group scored, minus its average in its other games. The number is the average over the defense's games, in this league's scoring.${LAV.full ? '' : ' These numbers also color the opponents in Lineups and on the Scoreboard, on the same scale.'}</p></div>`;
 }
 function lavDefSort(k) {

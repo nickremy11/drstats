@@ -28,7 +28,7 @@
 .la-names { white-space: normal !important; min-width: 220px; }
 .la-more { display: inline; margin-left: 6px; } .la-more summary { display: inline; white-space: nowrap; cursor: pointer; color: var(--card-gold); }
 .la-meter { width: 90px; height: 8px; border-radius: 4px; background: rgba(var(--tint),0.1); overflow: hidden; } .la-meter i { display: block; height: 100%; background: var(--c-green); }
-.la-def td { min-width: 104px; } .la-rk, .la-raw { font-size: 0.7rem; color: var(--card-text); opacity: 0.75; }
+.la-def td { min-width: 104px; } .la-def td.la-n { min-width: 0; } .la-rk, .la-raw { font-size: 0.7rem; color: var(--card-text); opacity: 0.75; }
 .la-foot { max-width: 90ch; }
 .la-pop { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0,0,0,0); transition: background 0.2s ease; }
 .la-pop-card { width: min(760px, 100%); max-height: 90vh; overflow-y: auto; background: var(--card); color: var(--card-text); border: 1.5px solid var(--edge); border-radius: 12px; padding: 18px 20px; box-shadow: 0 18px 50px rgba(0,0,0,0.35); opacity: 0; transform: translateY(14px) scale(0.97); transition: opacity 0.2s ease, transform 0.2s ease; }
@@ -79,7 +79,8 @@
 .az-sg.stp-t { border-collapse: separate; border-spacing: 0; }
 .stp-t thead th { position: sticky; top: 27px; z-index: 2; background: var(--card); }
 .stp-t thead .stp-g th { top: 0; height: 27px; padding: 0 7px; border-bottom: 0; text-align: left; color: var(--card-gold); }
-.stp-t .stp-who { position: sticky; left: 0; z-index: 1; background: var(--card); } .stp-t thead .stp-who { z-index: 3; }
+.stp-t .stp-n { position: sticky; left: 0; z-index: 1; box-sizing: border-box; width: 44px; min-width: 44px; max-width: 44px; padding-left: 3px; padding-right: 3px; background: var(--card); }
+.stp-t .stp-who { position: sticky; left: 44px; z-index: 1; background: var(--card); } .stp-t thead .stp-who, .stp-t thead .stp-n { z-index: 3; }
 .stp-t .stp-1 { border-left: 1.5px solid rgba(var(--tint),0.2); }
 .stp-t .stp-on { font-weight: 700; }
 .stp-t tbody tr:hover td { background: var(--card-hover); }
