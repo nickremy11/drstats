@@ -1,7 +1,7 @@
 // The stats Sleeper doesn't have, or has wrong, from nflverse (CC BY 4.0: credit it
 // wherever they show), matched to Sleeper's players and stored beside the log:
 //
-//   GET /api/nfl/extra?season=   {season, weeks, cols, rows: [[pid, week, …cols]], ryoe: {pid: [yards, carries]}}
+//   GET /api/nfl/extra?season=   {season, weeks, cols, rows: [[pid, week, …cols]], ryoe: {pid: [yards, carries]}, rookie: {pid: season}}
 //
 // A row is there for every game that was matched, zeros included (trailing ones are
 // cut), so a missing row means unknown.
@@ -17,6 +17,7 @@
 //   run10, rec20       runs of 10+ yards (scrambles included), catches of 20+
 //   yac                yards after contact, only where Sleeper has none for the game
 //                      (much of Week 18, 2025)
+//   rookie             his first season on an NFL roster, played in it or not
 const COLS = ['passAir', 'recAir', 'scr', 'fdPass', 'fdRush', 'fdRec', 'rzRush', 'rzTgt', 'cpoe', 'cpoeN', 'ryoe', 'ryoeAtt', 'run10', 'rec20', 'yac'];
 const BASE = 'https://github.com/nflverse/nflverse-data/releases/download';
 const TEAM = { LAR: 'LA', WSH: 'WAS', JAC: 'JAX', OAK: 'LV' };      // Sleeper's → nflverse's
@@ -77,7 +78,8 @@ async function eachRow(url, row) {
 //   plays:   {"id|week": {scr, rzRush, rzTgt, cpoe, cpoeN, run10, rec20}}
 //   contact: {"week|TEAM|name": {yac}}
 //   ngs:     [{id, week (0 = season), yards, att}]
-export function buildExtra(log, stats, plays = {}, contact = {}, ngs = []) {
+//   first:   {id: rookie season}
+export function buildExtra(log, stats, plays = {}, contact = {}, ngs = [], first = {}) {
   const add = (m, k, v) => (m.get(k) || m.set(k, []).get(k)).push(v);
   const byName = new Map(), byLine = new Map(), key = Object.fromEntries(log.keys.map((k, i) => [k, i]));
   for (const s of stats) {
@@ -114,11 +116,11 @@ export function buildExtra(log, stats, plays = {}, contact = {}, ngs = []) {
     const late = ngs.filter(n => n.id === s.id && n.week > last), yards = s.yards - late.reduce((t, n) => t + n.yards, 0), att = s.att - late.reduce((t, n) => t + n.att, 0);
     if (Math.abs(att - carries[s.id]) < 10) ryoe[pids[s.id]] = [Math.round(yards * 100) / 100, att];
   }
-  return { extra: { season: log.season, weeks: [...through].sort((a, b) => a - b), cols: COLS, rows, ryoe }, missed };
+  return { extra: { season: log.season, weeks: [...through].sort((a, b) => a - b), cols: COLS, rows, ryoe, rookie: Object.fromEntries(Object.entries(pids).filter(([id]) => first[id]).map(([id, pid]) => [pid, first[id]])) }, missed };
 }
 
 export async function pullExtra(log) {
-  const y = log.season, stats = [], plays = {}, contact = {}, ngs = [], num = v => Number(v) || 0;   // 'NA' and '' are 0
+  const y = log.season, stats = [], plays = {}, contact = {}, ngs = [], first = {}, num = v => Number(v) || 0;   // 'NA' and '' are 0
   const done = new Set(log.weeks);       // never a half-played week
   await Promise.all([
     eachRow(`${BASE}/stats_player/stats_player_week_${y}.csv`, g => {
@@ -144,11 +146,12 @@ export async function pullExtra(log) {
     eachRow(`${BASE}/pfr_advstats/advstats_week_rush_${y}.csv`, g => {
       if (g('game_type') === 'REG') contact[`${+g('week')}|${g('team')}|${nameKey(g('pfr_player_name'))}`] = { yac: num(g('rushing_yards_after_contact')) };
     }),
+    eachRow(`${BASE}/players/players.csv`, g => { if (num(g('rookie_season'))) first[g('gsis_id')] = num(g('rookie_season')); }),
     eachRow(`${BASE}/nextgen_stats/ngs_rushing.csv.gz`, g => {
       if (+g('season') === y && g('season_type') === 'REG') ngs.push({ id: g('player_gsis_id'), week: +g('week'), yards: num(g('rush_yards_over_expected')), att: num(g('rush_attempts')) });
     }),
   ]);
-  const { extra, missed } = buildExtra(log, stats, plays, contact, ngs);
+  const { extra, missed } = buildExtra(log, stats, plays, contact, ngs, first);
   if (!extra.rows.length || missed > extra.rows.length * 0.05) throw new Error(`nflverse ${y}: ${missed} games not matched, ${extra.rows.length} matched`);
   return extra;
 }

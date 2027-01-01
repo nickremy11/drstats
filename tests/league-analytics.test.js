@@ -310,3 +310,11 @@ test('player stats: yards per team pass attempt counts every passer, only in gam
     rows: [['1', 1, 'BUF', 'NYJ', 1, 8, 2, 90, 3, 50], ['2', 1, 'BUF', 'NYJ', 0, 25, 3, 50], ['3', 1, 'BUF', 'NYJ', 0, 5, 3, 9], ['2', 2, 'BUF', 'MIA', 0, 40, 3, 60]] };
   assert.equal(statOf(E.laStatRows([log], {}, { table: 'rec', pos: ['WR'], weeksIn: l => new Set(l.weeks) })[0], 'rec', 'yptpa'), 3);
 });
+test('career year: from the rookie season, missed seasons included, unknown without one', async () => {
+  const { buildExtra } = await extra, log = await splitLog(2025, [[1, 'a', 'A', { rec_tgt: 4 }], [1, 'b', 'A', { rec_tgt: 2 }]]);
+  const n = (id, name, tgt) => ({ id, name, team: 'A', week: 1, att: 0, tgt, rec: 0, yds: 0 });
+  const { extra: x } = buildExtra(log, [n('A', 'a', 4), n('B', 'b', 2)], {}, {}, [], { A: 2023 });
+  assert.deepEqual(plain(x.rookie), { a: 2023 });
+  const rows = E.laStatRows([log], { 2025: x }, { table: 'rec', weeksIn: l => new Set(l.weeks) });
+  assert.deepEqual(plain(rows).map(r => r.exp), [3, null]);
+});

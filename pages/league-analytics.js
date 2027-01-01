@@ -351,8 +351,9 @@ const laVoided = (season, w, team) => season === 2022 && w === 17 && (team === '
 const teamsOf = games => new Set(games.filter(g => g.played).map(g => g.team)).size;
 // table: 'pass' | 'rush' | 'rec', who did any of it. pos: ['WR', 'TE'], or null for everyone. pids: only these players.
 const LA_ST_MIN = { pass: 'pass_att', rush: 'rush_att', rec: 'rec_tgt' };
+// exp: the year of his career that season was, 1 = rookie, null if unknown.
 function laStatRows(logs, extras, { table, pos = null, team = '', pids = [], weeksIn }) {
-  const out = [];
+  const out = [], rookie = Object.assign({}, ...Object.values(extras).map(f => f?.rookie));
   for (const log of logs) {
     const ix = laSplitIndex(log), weeks = weeksIn(log), more = {}, file = extras[log.season], full = log.weeks.every(w => weeks.has(w));
     for (const r of file?.rows || []) more[r[0] + '|' + r[1]] = Object.fromEntries(file.cols.map((c, i) => [c, r[i + 2] || 0]));
@@ -379,7 +380,7 @@ function laStatRows(logs, extras, { table, pos = null, team = '', pids = [], wee
       // Rush yards over expected for a whole season is the league's own line, or nothing:
       // its games alone would skip every one with under 10 carries.
       if (full && (!team || teamsOf(ix.by[id]) === 1)) [t['x.ryoe'], t['x.ryoeAtt']] = file?.ryoe?.[id] || [0, 0];
-      if (t[LA_ST_MIN[table]]) out.push({ pid: id, name, pos: p, season: log.season, team: teams.join('/'), g, t });
+      if (t[LA_ST_MIN[table]]) out.push({ pid: id, name, pos: p, season: log.season, exp: rookie[id] ? log.season - rookie[id] + 1 : null, team: teams.join('/'), g, t });
     }
   }
   return out;
@@ -429,7 +430,7 @@ const laStatVal = (col, t) => { const v = col.f(t); return v == null ? null : Nu
 // The stat files sit beside this script, whichever site is loading it.
 const LA_API = typeof document !== 'undefined' && document.currentScript?.src
   ? new URL('/api', document.currentScript.src).href : 'https://drstats.ffhistorian.com/api';
-const LA_FILES = {}, LA_FILE_V = { log: 3, defense: 1, other: 1, extra: 3 };   // matches FILE_V in src/nfl-log.js
+const LA_FILES = {}, LA_FILE_V = { log: 3, defense: 1, other: 1, extra: 4 };   // matches FILE_V in src/nfl-log.js
 function laFetch(kind, season) {
   const k = kind + season;
   return LA_FILES[k] ||= fetch(`${LA_API}/nfl/${kind}?season=${season}&v=${LA_FILE_V[kind]}`)

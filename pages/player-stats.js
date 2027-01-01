@@ -10,9 +10,11 @@ const STP = {
   conds: {},                // {pass: [{key, op, val}], …}
   sort: {}, limit: 50,      // sort: {pass: {key, dir}, …}
   logs: [], extras: {}, seq: 0, shift: null,
-  menu: null,               // the open dropdown: 'pos' | 'yrs' | 'wks'
+  exp: null,                // [1, 2]: years of his career, STP_EXP = that or later; null = any
+  menu: null,               // the open dropdown: 'pos' | 'yrs' | 'exp' | 'wks'
 };
-const STP_WEEKS = 18;
+const STP_WEEKS = 18, STP_EXP = 11;
+const stpExpText = () => stpRanges(STP.exp, '–', ', ').replace(new RegExp(STP_EXP + '$'), STP_EXP + '+');
 const STP_TABLES = { pass: 'Passing', rush: 'Rushing', rec: 'Receiving' };
 const STP_SORT = { pass: 'py', rush: 'ry', rec: 'recy' };
 const STP_HOME = { QB: 'pass', RB: 'rush', WR: 'rec', TE: 'rec' };      // the table to open a player in
@@ -84,6 +86,8 @@ function stpForm() {
     <div class="la-bar">${STP.pids.length ? '' : menu('pos', 'Position', STP.pos ? STP.pos.join(', ') : 'All', whole(!STP.pos, 'stpPos()', 'All positions'), LA_POS.map(p => pill(!!STP.pos?.includes(p), `stpPos('${p}')`, p)).join(''))}
       ${menu('yrs', 'Seasons', nowYrs, whole(lastY(1), 'stpLast(1)', 'This season') + whole(lastY(3), 'stpLast(3)', 'Last 3') + whole(years.length === all.length, `stpLast(${all.length})`, `All since ${LA_FIRST_SEASON}`),
         all.map(y => pill(years.includes(y), `stpYear(${y})`, y)).join(''))}
+      ${menu('exp', 'Career year', STP.exp ? stpExpText() : 'Any', whole(!STP.exp, 'stpExp()', 'Any') + whole(STP.exp?.join() === '1,2,3', 'stpExp([1,2,3])', 'First 3'),
+        Array.from({ length: STP_EXP }, (_, i) => pill(!!STP.exp?.includes(i + 1), `stpExp(${i + 1})`, i + 1 === STP_EXP ? STP_EXP + '+' : i + 1, i ? '' : 'Rookie season')).join(''), '<p class="az-sg-meta stp-hint2">1 = rookie season. Counts from his first year on an NFL roster, even if he missed it.</p>')}
       ${menu('wks', 'Weeks', ws.set ? stpRanges(ws.set, '–', ', ') : ws.last ? `Last ${ws.last}` : 'All', whole(!ws.set && !ws.last, 'stpWeeks({last:0})', 'All') + [4, 6, 8].map(n => whole(ws.last === n, `stpWeeks({last:${n}})`, `Last ${n}`, `The last ${n} weeks of each season chosen`)).join(''),
         Array.from({ length: STP_WEEKS }, (_, i) => pill(on(i + 1), `stpWeek(${i + 1}, event)`, i + 1)).join(''), '<p class="az-sg-meta stp-hint">Click one, then Shift-click another for a stretch</p>')}
       <label class="la-season">Team <select class="mrg-select" onchange="stpTeam(this.value)">${opt('', 'All teams', !STP.team)}${teams.map(t => opt(t, t, t === STP.team)).join('')}</select></label></div>
@@ -104,6 +108,11 @@ function stpTab(k) { STP.table = k; STP.sort.touched = false; stpDraw(); stpChan
 function stpPos(p) {
   const cur = STP.pos || [], next = !p ? [] : cur.includes(p) ? cur.filter(x => x !== p) : LA_POS.filter(x => x === p || cur.includes(x));
   STP.pos = next.length && next.length < LA_POS.length ? next : null;
+  stpDraw(); stpChanged();
+}
+function stpExp(v) {
+  const cur = STP.exp || [], next = !v ? [] : Array.isArray(v) ? v : cur.includes(v) ? cur.filter(x => x !== v) : [...cur, v].sort((a, b) => a - b);
+  STP.exp = next.length && next.length < STP_EXP ? next : null;
   stpDraw(); stpChanged();
 }
 function stpTeam(t) { STP.team = t; stpTable(); stpChanged(); }
@@ -195,15 +204,16 @@ function stpTable() {
   const out = document.getElementById('stp-out');
   if (!out) return;
   const cols = LA_STATS[STP.table], by = Object.fromEntries(cols.map(c => [c.key, c])), s = stpSort();
-  const val = (r, k) => k === 'g' ? r.g : k === 'season' ? r.season : laStatVal(by[k], r.t);
+  const val = (r, k) => k === 'g' ? r.g : k === 'season' ? r.season : k === 'exp' ? r.exp : laStatVal(by[k], r.t);
   const conds = stpConds().filter(c => c.val !== '' && isFinite(c.val) && (c.key === 'g' || by[c.key]));
   const picked = STP.pids.length, many = picked > 1;      // players picked out, or everyone
-  const all = laStatRows(STP.logs, STP.extras, { table: STP.table, pos: picked ? null : STP.pos, team: STP.team, pids: STP.pids, weeksIn: stpWeeksIn });
-  STP.priv?.add(all);
+  const every = laStatRows(STP.logs, STP.extras, { table: STP.table, pos: picked ? null : STP.pos, team: STP.team, pids: STP.pids, weeksIn: stpWeeksIn });
+  STP.priv?.add(every);
+  const all = STP.exp ? every.filter(r => STP.exp.includes(Math.min(r.exp, STP_EXP))) : every;
   const rows = all.filter(r => conds.every(c => { const v = val(r, c.key); return v != null && LAV_OPS[c.op](v, Number(c.val)); }));
   // A 3-attempt day would top every rate: under a fifth of the season's most goes last.
   const most = {}, n = by[s.key]?.n;
-  if (n && !picked) for (const r of all) most[r.season] = Math.max(most[r.season] || 0, n(r.t));
+  if (n && !picked) for (const r of every) most[r.season] = Math.max(most[r.season] || 0, n(r.t));
   const few = r => n && !picked && n(r.t) < most[r.season] / 5;
   const main = r => val(r, STP_SORT[STP.table]) || 0;
   rows.sort((a, b) => {
@@ -212,24 +222,28 @@ function stpTable() {
     return few(a) - few(b) || (x == null) - (y == null) || (x - y) * s.dir || main(b) - main(a);
   });
   const byYear = picked && !STP.sort.touched;
-  if (byYear) rows.sort((a, b) => b.season - a.season);
+  // Picked by career year, the players' seasons line up by that instead.
+  const block = STP.exp && many ? 'exp' : 'season';
+  if (byYear) rows.sort((a, b) => block === 'exp' ? a.exp - b.exp : b.season - a.season);
   const th = (k, l, tip, cls = '') => { const cur = s.key === k && !byYear; return `<th class="${cls}" aria-sort="${cur ? (s.dir < 0 ? 'descending' : 'ascending') : 'none'}" title="${esc(tip)}"><button class="stp-th" onclick="stpSortBy('${k}')">${l}${cur ? (s.dir < 0 ? ' ▾' : ' ▴') : ''}</button></th>`; };
-  const none = STP.pids.filter(p => !all.some(r => r.pid === p)).map(p => STP.who[p] || 'one player');
+  // Someone left out may just have been in that year before our seasons start.
+  const rookie = Object.assign({}, ...Object.values(STP.extras).map(f => f?.rookie)), one = STP.exp?.length === 1 && STP.exp[0] < STP_EXP && STP.exp[0];
+  const none = STP.pids.filter(p => !all.some(r => r.pid === p)).map(p => (STP.who[p] || 'one player') + (one && rookie[p] ? ` (his year ${one} ${rookie[p] + one - 1 > LAV.latest ? 'will be' : 'was'} ${rookie[p] + one - 1})` : ''));
   const groups = [...new Set(cols.map(c => c.group))], first = new Set(groups.map(g => cols.find(c => c.group === g).key));
   const ws = STP.weeks, weekText = ws.set ? `week${ws.set.length > 1 ? 's' : ''} ${stpRanges(ws.set, '–', ', ')}` : ws.last ? `last ${ws.last} weeks of each season` : 'every week';
-  const extra = { pass: 'ADOT, CPOE, first downs, sack % and scrambles', rush: 'RYOE, first downs, red zone and 10+ yard runs', rec: 'ADOT, first downs, red zone and 20+ yard receptions' }[STP.table];
+  const extra = { pass: 'career year, ADOT, CPOE, first downs, sack % and scrambles', rush: 'career year, RYOE, first downs, red zone and 10+ yard runs', rec: 'career year, ADOT, first downs, red zone and 20+ yard receptions' }[STP.table];
   const lag = STP.logs.filter(l => STP.extras[l.season] && STP.extras[l.season].weeks.length < l.weeks.length).map(l => l.season);
-  out.innerHTML = `<div class="az-sg-hdr"><h2>${picked === 1 ? `${esc(STP.who[STP.pids[0]] || '')}: ${STP_TABLES[STP.table].toLowerCase()}` : many ? `${STP_TABLES[STP.table]}: ${picked} players` : `${STP_TABLES[STP.table]} stats`}</h2><span class="az-sg-meta" aria-live="polite">${stpRanges([...stpYears()].reverse(), '–', ', ')} · ${weekText}${STP.pos && !picked ? ` · ${STP.pos.join(', ')}` : ''}${STP.team ? ` · ${esc(STP.team)}` : ''} · ${rows.length} ${picked === 1 ? `season${rows.length === 1 ? '' : 's'}` : `row${rows.length === 1 ? '' : 's'}`}${rows.length < all.length ? ` (${all.length - rows.length} hidden by your stat filters)` : ''}</span></div>
+  out.innerHTML = `<div class="az-sg-hdr"><h2>${picked === 1 ? `${esc(STP.who[STP.pids[0]] || '')}: ${STP_TABLES[STP.table].toLowerCase()}` : many ? `${STP_TABLES[STP.table]}: ${picked} players` : `${STP_TABLES[STP.table]} stats`}</h2><span class="az-sg-meta" aria-live="polite">${stpRanges([...stpYears()].reverse(), '–', ', ')} · ${weekText}${STP.pos && !picked ? ` · ${STP.pos.join(', ')}` : ''}${STP.exp ? ` · career year ${stpExpText()}` : ''}${STP.team ? ` · ${esc(STP.team)}` : ''} · ${rows.length} ${picked === 1 ? `season${rows.length === 1 ? '' : 's'}` : `row${rows.length === 1 ? '' : 's'}`}${rows.length < all.length ? ` (${all.length - rows.length} hidden by your stat filters)` : ''}</span></div>
     <div class="az-sg-scroll stp-scroll"><table class="az-sg la-t stp-t"><thead>
-      <tr class="stp-g"><th class="stp-n"></th><th class="stp-who"></th><th colspan="4"></th>${groups.map(g => `<th class="stp-1" colspan="${cols.filter(c => c.group === g).length}">${g}</th>`).join('')}</tr>
-      <tr><th class="stp-n" title="Place in the current sort">#</th>${th('name', 'Player', 'Player', 'la-l stp-who')}${th('pos', 'Pos', 'Position')}${th('season', 'Year', 'Season')}${th('team', 'Team', 'The team or teams he played for in these weeks')}${th('g', 'G', 'Games played on offense')}${cols.map(c => th(c.key, c.label, c.tip, first.has(c.key) ? 'stp-1' : '')).join('')}</tr></thead>
-    <tbody>${rows.slice(0, STP.limit).map((r, i) => `<tr${many && byYear && i && r.season !== rows[i - 1].season ? ' class="stp-yr"' : ''}><td class="stp-n">${i + 1}</td><td class="la-l stp-who">${picked ? esc(r.name) : `<button class="la-name" title="Every season of his" onclick="stpPick(${jsArg(r.pid)}, ${jsArg(r.name)})">${esc(r.name)}</button>`}</td><td>${lavChip(r.pos)}</td><td>${r.season}</td><td>${lavTeam(r.team)}</td><td>${r.g}</td>${cols.map(c => {
+      <tr class="stp-g"><th class="stp-n"></th><th class="stp-who"></th><th colspan="5"></th>${groups.map(g => `<th class="stp-1" colspan="${cols.filter(c => c.group === g).length}">${g}</th>`).join('')}</tr>
+      <tr><th class="stp-n" title="Place in the current sort">#</th>${th('name', 'Player', 'Player', 'la-l stp-who')}${th('pos', 'Pos', 'Position')}${th('season', 'Year', 'Season')}${th('exp', 'NFL yr', 'The year of his career: 1 = rookie season, from his first year on an NFL roster')}${th('team', 'Team', 'The team or teams he played for in these weeks')}${th('g', 'G', 'Games played on offense')}${cols.map(c => th(c.key, c.label, c.tip, first.has(c.key) ? 'stp-1' : '')).join('')}</tr></thead>
+    <tbody>${rows.slice(0, STP.limit).map((r, i) => `<tr${many && byYear && i && r[block] !== rows[i - 1][block] ? ' class="stp-yr"' : ''}><td class="stp-n">${i + 1}</td><td class="la-l stp-who">${picked ? esc(r.name) : `<button class="la-name" title="Every season of his" onclick="stpPick(${jsArg(r.pid)}, ${jsArg(r.name)})">${esc(r.name)}</button>`}</td><td>${lavChip(r.pos)}</td><td>${r.season}</td><td>${r.exp ?? '–'}</td><td>${lavTeam(r.team)}</td><td>${r.g}</td>${cols.map(c => {
       const v = laStatVal(c, r.t);
       return `<td class="${first.has(c.key) ? 'stp-1' : ''}${c.key === s.key ? ' stp-on' : ''}">${v == null ? '–' : (v < 0 ? '−' : v > 0 && c.sign ? '+' : '') + Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: c.dp, maximumFractionDigits: c.dp }) + (c.pct ? '%' : '')}</td>`; }).join('')}</tr>`).join('')
-      || `<tr><td class="la-l" colspan="${cols.length + 6}">${picked ? `No ${STP_TABLES[STP.table].toLowerCase()} stats in these seasons and weeks.` : 'No player matches. Try fewer filters or more weeks.'}</td></tr>`}</tbody></table></div>
+      || `<tr><td class="la-l" colspan="${cols.length + 7}">${picked ? `No ${STP_TABLES[STP.table].toLowerCase()} stats in these seasons and weeks.` : 'No player matches. Try fewer filters or more weeks.'}</td></tr>`}</tbody></table></div>
     ${rows.length > STP.limit ? `<div><button class="lm-pill" style="margin-top:10px" onclick="STP.limit+=100;stpTable()">Show more (${rows.length - STP.limit} left)</button></div>` : ''}
     ${STP.bad?.length ? `<p class="spl-warn" role="status" style="margin-top:10px">Some columns (${extra}) couldn't be loaded for ${STP.bad.join(', ')}. Refresh to try again.</p>` : ''}
-    ${many && none.length && rows.length ? `<p class="az-sg-note">No ${STP_TABLES[STP.table].toLowerCase()} stats here for ${esc(none.join(', '))}.</p>` : ''}
+    ${none.length && (many ? rows.length : one) ? `<p class="az-sg-note">No ${STP_TABLES[STP.table].toLowerCase()} stats here for ${esc(none.join(', '))}.</p>` : ''}
     <p class="az-sg-note">Regular season only. ${picked ? 'Search to add a player, click a heading to sort.' : 'Click a name for all his seasons, a heading to sort.'}${n && !picked ? ' When you sort by a rate, players with little volume go to the bottom.' : ''}${lag.length ? ` The newest week of ${lag.join(', ')} isn't in ${extra} yet; it usually arrives within a day.` : ''}
 ${STP.table === 'rush' ? (ws.set || ws.last || STP.team ? ' RYOE here only covers his games with 10 or more carries; the full season counts them all.' : ' RYOE is only published for regular runners.') : ''}
       Source for ${extra}: <a href="https://github.com/nflverse/nflverse-data" target="_blank" rel="noopener">nflverse</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, totaled by game here.</p>`;
@@ -243,7 +257,7 @@ function stpSortBy(k) {
 
 // The sort and stat filters in a link, for the columns this account has.
 function stpReadCols(q) {
-  const keys = new Set(['g', 'season', 'name', 'team', 'pos', ...LA_STATS[STP.table].map(c => c.key)]);
+  const keys = new Set(['g', 'season', 'exp', 'name', 'team', 'pos', ...LA_STATS[STP.table].map(c => c.key)]);
   const cs = (q.get('min') || '').split('_').map(x => x.split('~')).filter(([k, o, v]) => keys.has(k) && { ge: 1, le: 1, gt: 1, lt: 1, eq: 1 }[o] && v !== '' && isFinite(v)).map(([k, o, v]) => ({ key: k, op: { ge: '≥', le: '≤', gt: '>', lt: '<', eq: '=' }[o], val: v }));
   if (cs.length) STP.conds[STP.table] = cs;
   const [sk, up] = (q.get('sort') || '').split('~');
@@ -251,7 +265,7 @@ function stpReadCols(q) {
 }
 
 LAV_TABS.push({ key: 'stats', label: 'Player stats', own: true, noLeague: true, draw: stpHtml, after: stpLoad,
-  url: () => ({ stat: (STP.table !== 'pass' || STP.pos || STP.pids.length) && STP.table, pos: STP.pos?.join('.'), yrs: (STP.years || STP.pids.length) && stpRanges([...stpYears()].reverse()), wks: STP.weeks.set ? stpRanges(STP.weeks.set) : STP.weeks.last && `last${STP.weeks.last}`, team: STP.team, p: STP.pids.join('.'),
+  url: () => ({ stat: (STP.table !== 'pass' || STP.pos || STP.pids.length) && STP.table, pos: STP.pos?.join('.'), yrs: (STP.years || STP.pids.length) && stpRanges([...stpYears()].reverse()), wks: STP.weeks.set ? stpRanges(STP.weeks.set) : STP.weeks.last && `last${STP.weeks.last}`, team: STP.team, exp: STP.exp && stpRanges(STP.exp), p: STP.pids.join('.'),
     min: stpConds().filter(c => c.val !== '').map(c => c.key + ({ '≥': '~ge~', '≤': '~le~', '>': '~gt~', '<': '~lt~', '=': '~eq~' })[c.op] + c.val).join('_'),
     sort: (stpSort().key !== STP_SORT[STP.table] || stpSort().dir > 0) && stpSort().key + (stpSort().dir > 0 ? '~up' : '') }),
   read(q) {
@@ -263,6 +277,8 @@ LAV_TABS.push({ key: 'stats', label: 'Player stats', own: true, noLeague: true, 
     if (STP_TABLES[q.get('stat')]) STP.table = q.get('stat'); else if (ps.length) STP.table = STP_HOME[ps[0]];
     const ys = list(q.get('yrs'), LA_FIRST_SEASON, new Date().getFullYear()).sort((a, b) => b - a), ws = list(q.get('wks'), 1, STP_WEEKS).sort((a, b) => a - b), last = /^last(\d+)$/.exec(q.get('wks') || '');
     if (ys.length) STP.years = ys;
+    const es = list(q.get('exp'), 1, STP_EXP).sort((a, b) => a - b);
+    if (es.length && es.length < STP_EXP) STP.exp = es;
     if (last) STP.weeks = { last: Math.min(STP_WEEKS, +last[1]) }; else if (ws.length) STP.weeks = { set: ws };
     if (/^[A-Z]{2,3}$/.test(q.get('team') || '')) STP.team = q.get('team');
     STP.pids = [...new Set((q.get('p') || '').split('.').filter(p => /^\w+$/.test(p)))];
