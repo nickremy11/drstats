@@ -51,8 +51,8 @@ async function stpLoad() {
     if (seq === STP.seq && out.isConnected) out.innerHTML = errHtml(e);
   }
 }
-function stpDraw() { stpForm(); stpTable(); }
-function stpChanged() { STP.limit = 50; LAV.onState?.(); }
+function stpDraw() { stpForm(); stpTable(); STP.priv?.draw(); }      // priv: private-stats.js, the owner's account only
+function stpChanged() { STP.touched = true; STP.limit = 50; LAV.onState?.(); }
 
 // ── Filters ──
 function stpForm() {
@@ -168,6 +168,7 @@ function stpTable() {
   const val = (r, k) => k === 'g' ? r.g : k === 'season' ? r.season : laStatVal(by[k], r.t);
   const conds = stpConds().filter(c => c.val !== '' && isFinite(c.val) && (c.key === 'g' || by[c.key]));
   const all = laStatRows(STP.logs, STP.extras, { pos: STP.pos, team: STP.team, pid: STP.pid, weeksIn: stpWeeksIn });
+  STP.priv?.add(all);
   const rows = all.filter(r => conds.every(c => { const v = val(r, c.key); return v != null && LAV_OPS[c.op](v, Number(c.val)); }));
   // A 3-attempt day would top every rate: under a fifth of the season's most goes last.
   const most = {}, n = by[s.key]?.n;
@@ -206,6 +207,15 @@ function stpSortBy(k) {
   stpTable(); stpChanged();
 }
 
+// The sort and stat filters in a link, for the columns this account has.
+function stpReadCols(q) {
+  const keys = new Set(['g', 'season', 'name', 'team', ...LA_STATS[STP.pos].map(c => c.key)]);
+  const cs = (q.get('min') || '').split('_').map(x => x.split('~')).filter(([k, o, v]) => keys.has(k) && { ge: 1, le: 1, gt: 1, lt: 1, eq: 1 }[o] && v !== '' && isFinite(v)).map(([k, o, v]) => ({ key: k, op: { ge: '≥', le: '≤', gt: '>', lt: '<', eq: '=' }[o], val: v }));
+  if (cs.length) STP.conds[STP.pos] = cs;
+  const [sk, up] = (q.get('sort') || '').split('~');
+  if (keys.has(sk)) STP.sort[STP.pos] = { key: sk, dir: up ? 1 : -1 };
+}
+
 LAV_TABS.push({ key: 'stats', label: 'Player stats', own: true, noLeague: true, draw: stpHtml, after: stpLoad,
   url: () => ({ pos: STP.pos !== 'QB' && STP.pos, yrs: (STP.years || STP.pid) && stpRanges([...stpYears()].reverse()), wks: STP.weeks.set ? stpRanges(STP.weeks.set) : STP.weeks.last && `last${STP.weeks.last}`, team: STP.team, p: STP.pid,
     min: stpConds().filter(c => c.val !== '').map(c => c.key + ({ '≥': '~ge~', '≤': '~le~', '>': '~gt~', '<': '~lt~', '=': '~eq~' })[c.op] + c.val).join('_'),
@@ -220,9 +230,6 @@ LAV_TABS.push({ key: 'stats', label: 'Player stats', own: true, noLeague: true, 
     if (/^[A-Z]{2,3}$/.test(q.get('team') || '')) STP.team = q.get('team');
     if (/^\w+$/.test(q.get('p') || '')) STP.pid = q.get('p');
     STP.linkAll = !!STP.pid && !ys.length;
-    const keys = new Set(['g', 'season', 'name', 'team', ...LA_STATS[STP.pos].map(c => c.key)]);
-    const cs = (q.get('min') || '').split('_').map(x => x.split('~')).filter(([k, o, v]) => keys.has(k) && { ge: 1, le: 1, gt: 1, lt: 1, eq: 1 }[o] && v !== '' && isFinite(v)).map(([k, o, v]) => ({ key: k, op: { ge: '≥', le: '≤', gt: '>', lt: '<', eq: '=' }[o], val: v }));
-    if (cs.length) STP.conds[STP.pos] = cs;
-    const [sk, up] = (q.get('sort') || '').split('~');
-    if (keys.has(sk)) STP.sort[STP.pos] = { key: sk, dir: up ? 1 : -1 };
+    STP.q = q;
+    stpReadCols(q);
   } });

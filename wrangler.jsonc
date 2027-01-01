@@ -6,10 +6,12 @@
   "compatibility_date": "2026-11-04",
   "workers_dev": false,
   "observability": { "enabled": true },
-  // Files in pages/ are served first; anything else (/api/nfl/*) reaches the Worker.
+  // Files in pages/ are served first; anything else (/api/*) reaches the Worker.
   "assets": { "directory": "pages" },
   // The same namespace League Assist uses; the stat files are nfl_*_v1_{season}.
   "kv_namespaces": [{ "binding": "SLEEPER_KV", "id": "4644440791c644cb9a6af30fa00fbd25", "preview_id": "182d9454412f4bfc9c9e396dbe53c468" }],
+  // The shared account database, read only to check who is signed in (src/private-stats.js).
+  "d1_databases": [{ "binding": "DB", "database_name": "sleeper-helper-db", "database_id": "7b094e00-d010-43a8-8f1a-047e72901cd8" }],
   // Daily 10:00 UTC: rebuild the current season (stat corrections).
   "triggers": { "crons": ["0 10 * * *"] },
   "routes": [{ "pattern": "drstats.ffhistorian.com", "custom_domain": true }]

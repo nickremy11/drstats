@@ -10,7 +10,7 @@
 <meta name="description" content="Fantasy football stats priced for your league: wins above replacement, position value, matchups, player stats and splits, back to 2018." />
 <link href="https://fonts.googleapis.com/css2?family=Graduate&family=Bitter:ital,wght@0,400;0,600;0,700;1,400&display=swap" rel="stylesheet" />
 <link rel="stylesheet" href="https://helper.ffhistorian.com/shared-styles.css?v=20261206" />
-<link rel="stylesheet" href="/analytics.css?v=20261231g" />
+<link rel="stylesheet" href="/analytics.css?v=20270101a" />
 <script>try{if(/(?:^|; )sh_theme=dark/.test(document.cookie)||localStorage.getItem("sh_theme")==="dark")document.documentElement.setAttribute("data-theme","dark")}catch(e){}</script>
 <style>
 /* Dr. Stats. Panels are .card (a CARD SURFACE in shared-styles.css) or the views'
@@ -79,10 +79,10 @@
 <script src="https://helper.ffhistorian.com/shared-auth.js?v=20261212"></script>
 <script src="https://helper.ffhistorian.com/shared-core.js?v=20261209"></script>
 <script src="https://helper.ffhistorian.com/shared-utils.js?v=20261222"></script>
-<script src="/league-analytics.js?v=20261231g"></script>
-<script src="/analytics-view.js?v=20261231g"></script>
-<script src="/player-stats.js?v=20261231g"></script>
-<script src="/split-view.js?v=20261231g"></script>
+<script src="/league-analytics.js?v=20270101a"></script>
+<script src="/analytics-view.js?v=20270101a"></script>
+<script src="/player-stats.js?v=20270101a"></script>
+<script src="/split-view.js?v=20270101a"></script>
 <script>
 // The host page: which league's settings the stats are priced in, the tabs and
 // the URL. The views are analytics-view.js, the maths league-analytics.js.
@@ -276,6 +276,15 @@ function drReadUrl() {
   return q.get('league') || '';
 }
 
+// The owner's private columns. This only decides whether to ask: the numbers come from
+// /api/private/stats, which checks the account itself.
+async function drPrivate() {
+  if (!DR.auth?.is_admin) return window.ppOff?.();
+  DR.priv ||= new Promise((ok, no) => document.head.append(Object.assign(document.createElement('script'), { src: '/private-stats.js?v=20270101a', onload: ok, onerror: no })));
+  try { await DR.priv; } catch (_) { DR.priv = null; return; }
+  if (DR.auth?.is_admin) ppOn();
+}
+
 // ── Start-up ─────────────────────────────────────────────────────────────────
 async function init() {
   const want = drReadUrl();
@@ -283,8 +292,8 @@ async function init() {
   document.getElementById('body').innerHTML = loading('Loading…');
   document.getElementById('tweak').open = !!Object.keys(DR.over).length;
   const authP = SharedAuth.init({ chipContainerId: 'auth-chip',
-    onLogin: u => { DR.auth = u; drLoadLeagues(); },
-    onLogout: () => { DR.auth = null; DR.leagues = []; drLoadLeagues(); drPick('sf'); } }).catch(() => null);
+    onLogin: u => { DR.auth = u; drLoadLeagues(); drPrivate(); },
+    onLogout: () => { DR.auth = null; DR.leagues = []; drPrivate(); drLoadLeagues(); drPick('sf'); } }).catch(() => null);
   const state = await drJson(`${API}/sleeper/state/nfl`);
   if (!state?.season) { document.getElementById('body').innerHTML = errHtml(new Error('The current NFL season could not be loaded. Refresh to try again.')); return; }
   DR.season = Number(state.season);
@@ -296,6 +305,7 @@ async function init() {
   }
   drShow();
   DR.auth = await authP;
+  drPrivate();
   drLoadLeagues();
 }
 init();

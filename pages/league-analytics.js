@@ -400,7 +400,7 @@ const LA_ST_RUSH = [laTot('ra', 'Rushing', 'Att', 'Rush attempts', 'rush_att'), 
   laTotX('rush1d', 'Rushing', '1D', 'Rushing first downs' + LA_1D, 'fdRush'), laTotX('rza', 'Rushing', 'RZ Att', 'Red zone carries: from the 20-yard line or closer', 'rzRush')];
 const LA_ST_FUM = laTot('fum', 'Fumbles', 'Lost', 'Fumbles lost, of any kind', 'fum_lost');
 const LA_RYOE = 'Rush yards over expected (NFL Next Gen Stats): what he gained beyond an average runner with the same blocking and defenders';
-// Routes run and route % belong here too, once there's a source we may use.
+// Routes, slot rate and evaded tackles are private: pages/private-stats.js adds them for the owner.
 const LA_STATS = {
   QB: [laTot('att', 'Passing', 'Att', 'Pass attempts', 'pass_att'), laTot('cmp', 'Passing', 'Cmp', 'Completions', 'pass_cmp'), laRate('cmpp', 'Passing', 'Cmp %', 'Completion percentage', 'pass_cmp', 'pass_att', 1, true),
     laTot('py', 'Passing', 'Yds', 'Passing yards', 'pass_yd'), laTot('ptd', 'Passing', 'TD', 'Passing touchdowns', 'pass_td'), laRate('tdp', 'Passing', 'TD %', 'Touchdowns per attempt', 'pass_td', 'pass_att', 1, true),
