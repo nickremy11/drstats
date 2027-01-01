@@ -65,6 +65,8 @@
 .spl-list button:hover, .spl-list button:focus { background: var(--card-hover); }
 .spl-list .rs-pos, .spl-t .rs-pos { font-size: 0.68rem; font-weight: 700; padding: 2px 6px; }
 .spl-list p { margin: 4px 8px; }
+#spl-b-list { width: 360px; max-height: 340px; overflow-y: auto; }
+.spl-part { padding: 8px 8px 3px; font-size: 0.78rem; font-weight: 700; color: var(--card-gold); }
 .spl-check { display: inline-flex; align-items: center; gap: 7px; font-size: 0.88rem; cursor: pointer; }
 .spl-warn { margin: 0 0 12px; font-size: 0.88rem; color: var(--c-amber); font-weight: 600; }
 .az-sg.spl-t { max-width: 760px; min-width: 0; font-size: 0.95rem; }

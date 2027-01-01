@@ -10,13 +10,13 @@ const SPL = {
   min: 25,                 // B's snap share, in %, for a game to count as "with"
   apart: false,            // count A's games when B wasn't on the team as "without"
   skip: new Set(),         // games clicked out: "2026|7"
-  logs: [], extras: {}, bad: [], seq: 0, find: '', open: false,
+  logs: [], extras: {}, lines: {}, bad: [], seq: 0, mates: [],
 };
 const splYears = () => SPL.years?.length ? SPL.years : [LAV.latest];
 const splAll = () => Array.from({ length: LAV.latest - LA_FIRST_SEASON + 1 }, (_, i) => LAV.latest - i);
 const splId = g => `${g.season}|${g.w}`;
 function splWho(pid) {        // his newest line in the seasons on screen
-  for (const l of SPL.logs) if (l.players[pid]) return { pid, name: l.players[pid][0], pos: l.players[pid][1] };
+  for (const l of SPL.logs) { const p = l.players[pid] || SPL.lines[l.season]?.players[pid]; if (p) return { pid, name: p[0], pos: p[1] }; }
   return null;
 }
 
@@ -28,11 +28,13 @@ async function splLoad() {
   out.innerHTML = loading('Reading every game…');
   try {
     const years = [...splYears()].sort((a, b) => b - a), bad = [];
-    const [logs, extras] = await Promise.all([Promise.all(years.map(y => laFetch('log', y))),
-      Promise.all(years.map(y => laFetch('extra', y).catch(() => { bad.push(y); return null; })))]);
+    const [logs, extras, lines] = await Promise.all([Promise.all(years.map(y => laFetch('log', y))),
+      Promise.all(years.map(y => laFetch('extra', y).catch(() => { bad.push(y); return null; }))),
+      Promise.all(years.map(y => laFetch('line', y).catch(() => null)))]);
     if (seq !== SPL.seq || !document.getElementById('spl-out')) return;
     SPL.logs = logs.filter(l => l.weeks.length);
     SPL.extras = Object.fromEntries(years.map((y, i) => [y, extras[i]])); SPL.bad = bad;
+    SPL.lines = Object.fromEntries(years.map((y, i) => [y, lines[i]]));
     splDraw();
   } catch (e) {
     if (seq === SPL.seq && out.isConnected) out.innerHTML = errHtml(e);
@@ -46,25 +48,25 @@ function splForm() {
   const years = splYears(), all = splAll(), a = splWho(SPL.a), n = years.length;
   const last = k => n === k && years.every((y, i) => y === LAV.latest - i);
   const pill = (on, call, label) => `<button class="lm-pill${on ? ' active' : ''}" aria-pressed="${on}" onclick="${call}">${label}</button>`;
-  const mates = a ? laTeammates(SPL.logs, SPL.a, { min: SPL.min }) : [];
-  if (SPL.b && a && SPL.logs.length && !mates.some(m => m.pid === SPL.b)) mates.push({ ...(splWho(SPL.b) || { pid: SPL.b, name: 'That player', pos: '' }), none: true });
-  const opt = m => `<option value="${esc(m.pid)}"${m.pid === SPL.b ? ' selected' : ''}>${esc(m.name)}${m.pos ? ` (${m.pos})` : ''} · ${m.none ? 'no shared games' : `${m.with} with, ${m.without} without`}</option>`;
-  const group = (label, list) => list.length ? `<optgroup label="${label}">${list.map(opt).join('')}</optgroup>` : '';
+  SPL.mates = a ? laTeammates(SPL.logs, SPL.a, { min: SPL.min, lines: SPL.lines }) : [];
+  const b = a && SPL.b ? splWho(SPL.b) || { name: 'That player' } : null, noLine = SPL.logs.filter(l => !SPL.lines[l.season]).map(l => l.season);
+  const keys = k => `oninput="splFind('${k}', this.value)" onfocus="this.select()"${k === 'b' ? ` onclick="if (document.getElementById('spl-b-list').hidden) splFind('b', '')"` : ''} onkeydown="splKey(event, '${k}')"`;
   el.innerHTML = `<div class="spl-row">
-      <div class="spl-field spl-find"><label for="spl-a">Player</label>
+      <div class="spl-field spl-find" onfocusout="splLeave(event, 'a')"><label for="spl-a">Player</label>
         <input class="la-search" id="spl-a" type="search" autocomplete="off" placeholder="Who are you curious about?" value="${esc(a?.name || '')}"
-          oninput="splFind(this.value)" onfocus="this.select()" onkeydown="splKey(event)" onblur="setTimeout(splFindClose, 150)">
-        <div class="spl-list" id="spl-list" hidden></div></div>
-      <div class="spl-field"><label for="spl-b">With and without</label>
-        <select class="mrg-select" id="spl-b" onchange="splB(this.value)"${a ? '' : ' disabled'}><option value="">${a ? 'Choose a teammate' : 'Choose a player first'}</option>
-          ${group('Missed games', mates.filter(m => m.without))}${group("Didn't miss a game", mates.filter(m => !m.without))}</select></div>
-      ${a && SPL.b ? '<button class="lm-pill" onclick="splSwap()" title="Look at it the other way round">⇄ Swap</button>' : ''}
+          ${keys('a')}>
+        <div class="spl-list" id="spl-a-list" onmousedown="event.preventDefault()" hidden></div></div>
+      <div class="spl-field spl-find" onfocusout="splLeave(event, 'b')"><label for="spl-b">With and without</label>
+        <input class="la-search" id="spl-b" type="search" autocomplete="off" placeholder="${a ? 'Type or pick a teammate' : 'Choose a player first'}" value="${esc(b?.name || '')}"${a ? '' : ' disabled'} ${keys('b')}>
+        <div class="spl-list" id="spl-b-list" onmousedown="event.preventDefault()" hidden></div></div>
+      ${a && b && b.pos !== 'OL' ? '<button class="lm-pill" onclick="splSwap()" title="Look at it the other way round">⇄ Swap</button>' : ''}
     </div>
     <div class="spl-row"><span class="spl-lbl">Seasons</span><div class="la-pills">
       ${pill(last(1), 'splLast(1)', 'This season')}${pill(last(2), 'splLast(2)', 'Last 2')}${pill(last(3), 'splLast(3)', 'Last 3')}${pill(n === all.length, `splLast(${all.length})`, `All since ${LA_FIRST_SEASON}`)}</div>
       <div class="la-pills" role="group" aria-label="Single seasons">${all.map(y => pill(years.includes(y), `splYear(${y})`, y)).join('')}</div></div>
     <div class="spl-row"><label class="la-season">Count him as playing at <select class="mrg-select" onchange="splMin(+this.value)">${[[1, 'any snaps'], [25, '25%+ of snaps'], [50, '50%+ of snaps']].map(([v, l]) => `<option value="${v}"${v === SPL.min ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
-      <label class="spl-check"><input type="checkbox" ${SPL.apart ? 'checked' : ''} onchange="splApart(this.checked)"> Include games when he wasn't on the team</label></div>`;
+      <label class="spl-check"><input type="checkbox" ${SPL.apart ? 'checked' : ''} onchange="splApart(this.checked)"> Include games when he wasn't on the team</label></div>
+    ${noLine.length ? `<p class="az-sg-note">Offensive linemen couldn't be loaded for ${noLine.join(', ')}. Refresh to try again.</p>` : ''}`;
 }
 
 // ── Choosing ──
@@ -75,22 +77,37 @@ function splMatches(q) {
   for (const m of Object.values(seen)) for (const l of SPL.logs) for (const g of laSplitIndex(l).by[m.pid] || []) { m.n += g.snap; m.team ||= g.team; }
   return Object.values(seen).sort((a, b) => b.n - a.n).slice(0, 8);
 }
-function splFind(q) {
-  SPL.find = q;
-  const list = document.getElementById('spl-list'), hits = splMatches(q);
-  list.hidden = normName(q).length < 2;
-  list.innerHTML = hits.map(m => `<button type="button" onmousedown="event.preventDefault()" onclick="splA(${jsArg(m.pid)})">${lavChip(m.pos)} ${esc(m.name)} <span class="az-sg-meta">${lavTeam(m.team)}</span></button>`).join('')
-    || '<p class="az-sg-note">Nobody by that name in these seasons.</p>';
+// The list under either box: 'a' = the player, 'b' = the teammate. An empty teammate
+// box lists everyone, those who missed games first.
+function splFind(k, q) {
+  const list = document.getElementById(`spl-${k}-list`), key = normName(q);
+  const btn = (m, sub) => `<button type="button" onclick="${k === 'a' ? 'splA' : 'splB'}(${jsArg(m.pid)})">${lavChip(m.pos)} ${esc(m.name)} <span class="az-sg-meta">${sub}</span></button>`;
+  const none = t => `<p class="az-sg-note">${t}</p>`;
+  if (k === 'a') {
+    list.hidden = key.length < 2;
+    list.innerHTML = splMatches(q).map(m => btn(m, lavTeam(m.team))).join('') || none('Nobody by that name in these seasons.');
+    return;
+  }
+  const hits = SPL.mates.filter(m => normName(m.name).includes(key));
+  const part = (label, test) => { const l = hits.filter(test); return l.length ? `<div class="spl-part">${label}</div>${l.map(m => btn(m, `${m.with} with, ${m.without} without`)).join('')}` : ''; };
+  list.hidden = false;
+  list.scrollTop = 0;
+  list.innerHTML = part('Missed games', m => m.without && m.pos !== 'OL') + part('Offensive line, missed games', m => m.without && m.pos === 'OL')
+    + part("Didn't miss a game", m => !m.without) || none('No teammate by that name in these seasons.');
 }
-function splKey(e) {
-  if (e.key === 'Escape') splFindClose();
-  if (e.key === 'ArrowDown') { e.preventDefault(); document.querySelector('#spl-list button')?.focus(); }
-  if (e.key === 'Enter') { const m = splMatches(e.target.value)[0]; if (m) splA(m.pid); }
+function splKey(e, k) {
+  const list = document.getElementById(`spl-${k}-list`);
+  if (e.key === 'Escape') splClose(k);
+  if (e.key === 'ArrowDown') { e.preventDefault(); if (k === 'b' && list.hidden) splFind('b', ''); list.querySelector('button')?.focus(); }
+  if (e.key === 'Enter' && !list.hidden && e.target.value) list.querySelector('button')?.click();
 }
-function splFindClose() {
-  const list = document.getElementById('spl-list');
-  if (list && !list.contains(document.activeElement)) list.hidden = true;
+// Closing without a choice puts the chosen name back.
+function splClose(k) {
+  const list = document.getElementById(`spl-${k}-list`), box = document.getElementById(`spl-${k}`), who = SPL[k] && splWho(SPL[k]);
+  if (list) list.hidden = true;
+  if (box && who) box.value = who.name;
 }
+function splLeave(e, k) { if (!e.currentTarget.contains(e.relatedTarget)) splClose(k); }
 function splA(pid) {
   if (pid !== SPL.a) { SPL.a = pid; SPL.b = ''; SPL.skip.clear(); }
   splDraw(); splChanged();
@@ -117,7 +134,7 @@ function splResult() {
   if (!a) return note('Pick a player, then a teammate, to see how his numbers change when that teammate is out.');
   if (!SPL.b) return note(`Now choose one of ${esc(a.name)}'s teammates.`);
   if (!b) return note("That teammate has no games in these seasons. Add a season to include him.");
-  const all = laSplitGames(SPL.logs, a.pid, b.pid, { min: SPL.min, apart: SPL.apart, scoring: LAV.scoring, extras: SPL.extras });
+  const all = laSplitGames(SPL.logs, a.pid, b.pid, { min: SPL.min, apart: SPL.apart, scoring: LAV.scoring, extras: SPL.extras, lines: SPL.lines });
   const used = all.filter(g => !SPL.skip.has(splId(g))), on = used.filter(g => g.kind === 'with'), off = used.filter(g => g.kind === 'without');
   const w = laSplitLine(on, a.pos), o = laSplitLine(off, a.pos), few = Math.min(on.length, off.length), games = n => `${n} game${n === 1 ? '' : 's'}`;
   const show = (v, d) => v == null ? '–' : d === '%' ? lavNum(v, 1) + '%' : lavNum(v, d);

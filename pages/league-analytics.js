@@ -292,6 +292,17 @@ function laSplitExtra(log, file) {
   LA_SPLIT_X.set(file, x);
   return x;
 }
+// The same for a season's linemen, who have snaps and nothing else. {} without the file.
+const LA_LINE_IX = new WeakMap();
+function laLineIndex(file) {
+  if (!file) return {};
+  let by = LA_LINE_IX.get(file);
+  if (by) return by;
+  by = {};
+  for (const [pid, w, team, snap] of file.rows) (by[pid] ||= []).push({ w, team, snap, played: snap > 0 });   // in week order
+  LA_LINE_IX.set(file, by);
+  return by;
+}
 // Whose player he was in week w: that of his last game up to then, else his next
 // one, so an injured player still counts for his team. null = no games that year.
 function laTeamAt(games, w) {
@@ -301,14 +312,14 @@ function laTeamAt(games, w) {
 }
 // Every game A played on offence, newest first: {season, w, team, opp, kind, snapB, s, pts, x, …team totals}.
 // `x` is his line in the extra file ({season: file}): zeros when he had no touches, null
-// when the file is missing that game.
+// when the file is missing that game. `lines` ({season: file}) lets B be a lineman.
 //   with / without   B played / missed it, both on the same team
 //   short            B played under `min`% of the snaps: on neither side
 //   apart            B wasn't on the team (`apart: true` makes these `without`)
-function laSplitGames(logs, a, b, { min = 25, apart = false, scoring = {}, extras = {} } = {}) {
+function laSplitGames(logs, a, b, { min = 25, apart = false, scoring = {}, extras = {}, lines = {} } = {}) {
   const out = [];
   for (const log of logs) {
-    const ix = laSplitIndex(log), mate = ix.by[b] || [], ex = laSplitExtra(log, extras[log.season]);
+    const ix = laSplitIndex(log), mate = ix.by[b] || laLineIndex(lines[log.season])[b] || [], ex = laSplitExtra(log, extras[log.season]);
     for (const g of ix.by[a] || []) {
       if (!g.played) continue;
       const m = mate.find(x => x.w === g.w), same = laTeamAt(mate, g.w) === g.team;
@@ -325,13 +336,14 @@ function laSplitGames(logs, a, b, { min = 25, apart = false, scoring = {}, extra
 }
 // Everyone who shared a team with A in these seasons, best first, with how many of
 // A's games each played and missed.
-function laTeammates(logs, a, opts) {
+function laTeammates(logs, a, opts = {}) {
   const ids = {};
   for (const log of logs) {
     const ix = laSplitIndex(log), teams = new Set((ix.by[a] || []).filter(g => g.played).map(g => g.team));
-    for (const [pid, games] of Object.entries(ix.by)) {
+    const line = opts.lines?.[log.season], who = { ...line?.players, ...log.players };
+    for (const [pid, games] of Object.entries({ ...laLineIndex(line), ...ix.by })) {
       if (pid === a || !games.some(g => g.played && teams.has(g.team))) continue;
-      const me = ids[pid] ||= { pid, name: log.players[pid][0], pos: log.players[pid][1], snap: 0 };
+      const me = ids[pid] ||= { pid, name: who[pid][0], pos: who[pid][1], snap: 0 };
       for (const g of games) if (teams.has(g.team)) me.snap += g.snap;
     }
   }
@@ -466,7 +478,7 @@ const laStatVal = (col, t) => { const v = col.f(t); return v == null ? null : Nu
 // The stat files sit beside this script, whichever site is loading it.
 const LA_API = typeof document !== 'undefined' && document.currentScript?.src
   ? new URL('/api', document.currentScript.src).href : 'https://drstats.ffhistorian.com/api';
-const LA_FILES = {}, LA_FILE_V = { log: 3, defense: 1, other: 1, extra: 4 };   // matches FILE_V in src/nfl-log.js
+const LA_FILES = {}, LA_FILE_V = { log: 3, defense: 1, other: 1, extra: 4, line: 1 };   // matches FILE_V in src/nfl-log.js
 function laFetch(kind, season) {
   const k = kind + season;
   return LA_FILES[k] ||= fetch(`${LA_API}/nfl/${kind}?season=${season}&v=${LA_FILE_V[kind]}`)

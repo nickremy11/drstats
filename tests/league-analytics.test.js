@@ -215,6 +215,18 @@ test('splits: shares, YPTPA and air yards use the right games', async () => {
   near(q.pa, 100 / 3); near(q.pc, 10); near(q.cmpp, 30); near(q.padot, 8); near(q.p1d, 10);
 });
 
+test('splits: a lineman can be the teammate', async () => {
+  const { lineRows, buildLine } = await worker, a = w => [w, 'a', 'A', { rec_tgt: 5 }];
+  const man = (id, position, off_snp, gp = 1) => ({ player_id: id, team: 'A', player: { first_name: 'L', last_name: id, position }, stats: { gp, off_snp, st_snp: 5, tm_off_snp: 60 } });
+  const log = await splitLog(2025, [a(1), a(2), a(3), a(4)]);
+  const { line } = plain(buildLine(2025, { 1: lineRows([man('t', 'T', 60), man('te', 'TE', 60), man('x', 'G', 60, 0)]), 2: [], 3: lineRows([man('t', 'T', 6)]), 4: lineRows([man('t', 'T', undefined)]) }));
+  assert.deepEqual(line.rows, [['t', 1, 'A', 100], ['t', 3, 'A', 10], ['t', 4, 'A', 0]]);      // no tight end, nobody inactive
+  const lines = { 2025: line }, g = plain(E.laSplitGames([log], 'a', 't', { lines }));
+  assert.deepEqual(g.map(x => [x.w, x.kind]), [[4, 'without'], [3, 'short'], [2, 'without'], [1, 'with']]);
+  assert.deepEqual(plain(E.laTeammates([log], 'a', { lines })).map(m => [m.name, m.pos, m.with, m.without]), [['L t', 'OL', 1, 2]]);
+  assert.deepEqual(plain(E.laTeammates([log], 'a')), []);
+});
+
 test('worker: snap share comes from offensive snaps, or all snaps before 2020', async () => {
   const { weekRows } = await worker, p = { first_name: 'A', last_name: 'B', position: 'WR' };
   const r = weekRows([{ off_snp: 30, st_snp: 9, tm_off_snp: 60 }, { snp: 70, tm_off_snp: 60 }, { st_snp: 9, tm_off_snp: 60 }].map((s, i) => ({ player_id: i, player: p, team: 'KC', opponent: 'LV', stats: { gp: 1, ...s } })));

@@ -1,5 +1,5 @@
 // Weekly NFL stat lines for Dr. Stats, the League Analyzer's Analytics view and the
-// matchup colours in Lineups / the Scoreboard. Three files per season, all built
+// matchup colours in Lineups / the Scoreboard. Files per season, built
 // from Sleeper's weekly stats and all free of any league's scoring:
 //
 //   GET /api/nfl/log?season=      every QB/RB/WR/TE's stat line, one row a game,
@@ -8,6 +8,8 @@
 //                                 one row a game: what each defence gave up
 //   GET /api/nfl/other?season=    K, team D/ST and IDP lines, [pos, week, …stats].
 //                                 Only read for leagues that start them
+//   GET /api/nfl/line?season=     offensive linemen: [pid, week, team, snap share]
+//                                 (0 = active, no snaps). Player splits' teammates
 //   GET /api/nfl/extra?season=    what nflverse adds: air yards, first downs… (nfl-extra.js)
 //
 // Fantasy scoring is a dot product over these stats, so one file prices every
@@ -35,7 +37,7 @@ const DROP = /^(pos_rank|rank_|pts_|tm_|gms|idp_|anytime|first_td|cmp_pct|penalt
 
 // The file versions. Bump one when its contents change, with LA_FILE_V in
 // league-analytics.js (browsers keep a past season for a month).
-const FILE_V = { log: 3, defense: 1, other: 1, extra: 4 };
+const FILE_V = { log: 3, defense: 1, other: 1, extra: 4, line: 1 };
 const fileKey = (kind, season) => `nfl_${kind}_v${FILE_V[kind]}_${season}`;
 
 const OTHER_POS = { K: 'K', DEF: 'DEF', DL: 'DL', DE: 'DL', DT: 'DL', NT: 'DL', LB: 'LB', ILB: 'LB', OLB: 'LB', MLB: 'LB', DB: 'DB', CB: 'DB', S: 'DB', SS: 'DB', FS: 'DB' };
@@ -57,6 +59,10 @@ export function completedWeeks(state, season) {
 // Receiving yards after catch; rushing yards after contact; broken tackles (no longer shown).
 const LOG_ONLY = ['rec_yar', 'rush_yac', 'rush_btkl'];
 
+// Share of the offence's snaps, in percent. Until 2019 Sleeper only has all his
+// snaps, special teams included, so those can run a little high.
+const snapShare = s => { const n = s.off_snp ?? s.snp; return n > 0 && s.tm_off_snp ? Math.min(100, Math.max(1, Math.round(n / s.tm_off_snp * 100))) : 0; };
+
 // One Sleeper week → [{pid, name, pos, team, opp, s}], players who played only.
 export function weekRows(raw) {
   const out = [];
@@ -65,9 +71,7 @@ export function weekRows(raw) {
     if (!pos || !x.stats?.gp || !x.team || !x.opponent) continue;
     const s = {};
     for (const [k, v] of Object.entries(x.stats)) if (typeof v === 'number' && v && !DROP.test(k)) s[k] = v;
-    // Share of the offence's snaps, in percent. Until 2019 Sleeper only has all
-    // his snaps, special teams included, so those can run a little high.
-    const snaps = x.stats.off_snp ?? x.stats.snp, snap = snaps > 0 && x.stats.tm_off_snp ? Math.min(100, Math.max(1, Math.round(snaps / x.stats.tm_off_snp * 100))) : 0;
+    const snap = snapShare(x.stats);
     const more = {};
     for (const k of LOG_ONLY) if (x.stats[k]) more[k] = x.stats[k];
     out.push({ snap, more, pid: String(x.player_id), name: `${x.player.first_name || ''} ${x.player.last_name || ''}`.trim(), pos, team: x.team, opp: x.opponent, s });
@@ -85,6 +89,16 @@ export function otherRows(raw) {
     out.push({ pos, s });
   }
   return out;
+}
+
+// Offensive linemen: who played, and how much. Sleeper mixes OL, T, OT, G… so all are
+// OL here. A man listed at a skill position today is in the log already.
+export const lineRows = raw => (raw || []).filter(x => x.stats?.gp && x.team && !POS[x.player?.position])
+  .map(x => ({ pid: String(x.player_id), name: `${x.player.first_name || ''} ${x.player.last_name || ''}`.trim(), team: x.team, snap: snapShare(x.stats) }));
+export function buildLine(season, byWeek) {
+  const weeks = weeksOf(byWeek), players = {};
+  const rows = weeks.flatMap(w => byWeek[w].map(r => { players[r.pid] = [r.name, 'OL']; return [r.pid, w, r.team, r.snap]; }));
+  return { line: { season, weeks, players, rows } };
 }
 
 // Stats as flat [keyIndex, value, …] pairs, sharing one key list per file.
@@ -124,9 +138,10 @@ async function getJson(url) {
   return r.json();
 }
 
-// The two pulls: which positions to ask for, how to read a week, what to store.
+// The pulls: which positions to ask for, how to read a week, what to store.
 const SKILL = { positions: ['QB', 'RB', 'WR', 'TE'], read: weekRows, files: buildFiles };
 const OTHER = { positions: ['K', 'DEF', 'DL', 'LB', 'DB'], read: otherRows, files: buildOther };
+const LINE = { positions: ['OL', 'T', 'OT', 'G', 'OG', 'C'], read: lineRows, files: buildLine, few: 120 };
 
 async function build(env, season, through, set) {
   let byWeek = {}, empty = false;
@@ -140,7 +155,7 @@ async function build(env, season, through, set) {
       if (w === 1 && !rows.length) empty = true;
       if (empty) { queue.length = 0; return; }
       // A short week is a bad read, not a quiet one: fail rather than store a hole.
-      if (rows.length < 200) { if (w > 1 && !rows.length && !byWeek[1]) continue; throw new Error(`Week ${w} of ${season} came back with ${rows.length} players`); }
+      if (rows.length < (set.few || 200)) { if (w > 1 && !rows.length && !byWeek[1]) continue; throw new Error(`Week ${w} of ${season} came back with ${rows.length} players`); }
       byWeek[w] = rows;
     }
   }));
@@ -169,6 +184,7 @@ export async function rebuildNflLog(env) {
   if (through) {
     await build(env, season, through, SKILL);
     await build(env, season, through, OTHER);
+    await build(env, season, through, LINE).catch(e => console.error('[nfl line] failed:', e.message));
     await buildExtraFile(env, season, through).catch(e => console.error('[nfl extra] failed:', e.message));
   }
   return { season, through };
@@ -176,7 +192,7 @@ export async function rebuildNflLog(env) {
 
 export async function handleNflLog(env, url) {
   const kind = url.pathname.replace('/api/nfl/', '');
-  if (!['log', 'defense', 'other', 'extra'].includes(kind)) return new Response('Not found', { status: 404, headers: CORS });
+  if (!['log', 'defense', 'other', 'extra', 'line'].includes(kind)) return new Response('Not found', { status: 404, headers: CORS });
   const season = Number(url.searchParams.get('season'));
   try {
     let state = await env.SLEEPER_KV.get('nfl_log_state', 'json');
@@ -194,7 +210,7 @@ export async function handleNflLog(env, url) {
     if (hit.value && (kind === 'extra' || hit.metadata?.through >= through)) return jsonBody(hit.value, { 'X-Cache': 'HIT', ...cache });
     try {
       if (kind === 'extra') return jsonBody(await buildExtraFile(env, season, through), { 'X-Cache': 'MISS', ...cache });
-      return jsonBody((await build(env, season, through, kind === 'other' ? OTHER : SKILL))[kind], { 'X-Cache': 'MISS', ...cache });
+      return jsonBody((await build(env, season, through, { other: OTHER, line: LINE }[kind] || SKILL))[kind], { 'X-Cache': 'MISS', ...cache });
     } catch (e) {
       // Last week's numbers beat none while Sleeper is unwell.
       if (hit.value) return jsonBody(hit.value, { 'X-Cache': 'STALE' });
