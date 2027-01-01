@@ -79,9 +79,9 @@
 <script src="https://helper.ffhistorian.com/shared-auth.js?v=20261212"></script>
 <script src="https://helper.ffhistorian.com/shared-core.js?v=20261209"></script>
 <script src="https://helper.ffhistorian.com/shared-utils.js?v=20261222"></script>
-<script src="/league-analytics.js?v=20270101a"></script>
+<script src="/league-analytics.js?v=20270101c"></script>
 <script src="/analytics-view.js?v=20270101a"></script>
-<script src="/player-stats.js?v=20270101a"></script>
+<script src="/player-stats.js?v=20270101c"></script>
 <script src="/split-view.js?v=20270101a"></script>
 <script>
 // The host page: which league's settings the stats are priced in, the tabs and
@@ -280,7 +280,7 @@ function drReadUrl() {
 // /api/private/stats, which checks the account itself.
 async function drPrivate() {
   if (!DR.auth?.is_admin) return window.ppOff?.();
-  DR.priv ||= new Promise((ok, no) => document.head.append(Object.assign(document.createElement('script'), { src: '/private-stats.js?v=20270101a', onload: ok, onerror: no })));
+  DR.priv ||= new Promise((ok, no) => document.head.append(Object.assign(document.createElement('script'), { src: '/private-stats.js?v=20270101c', onload: ok, onerror: no })));
   try { await DR.priv; } catch (_) { DR.priv = null; return; }
   if (DR.auth?.is_admin) ppOn();
 }

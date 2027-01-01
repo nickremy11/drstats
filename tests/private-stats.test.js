@@ -74,9 +74,15 @@ test('rows find their player by name, then by the season totals', () => {
   assert.deepEqual([...m.missed], ['Sam Davis']);
 });
 test('rates: unknown stays blank, and more slot routes than routes is not a rate', () => {
-  const v = (pos, key, t) => E.laStatVal(E.PP_COLS[pos].find(c => c.key === key), t);
-  assert.equal(v('WR', 'slot', { 'p.routes_run': 500, 'p.slot_routes': 125 }), 25);
-  for (const t of [{}, { 'p.routes_run': 500, 'p.slot_routes': null }, { 'p.routes_run': 16, 'p.slot_routes': 20 }, { 'p.routes_run': null, 'p.slot_routes': 2 }]) assert.equal(v('WR', 'slot', t), null);
-  assert.equal(v('RB', 'evdt', { 'p.evaded_tackles': 40, 'p.touches': 200 }), 0.2);
-  assert.equal(v('RB', 'evd', {}), null);
+  const v = (table, key, t) => E.laStatVal(E.PP_COLS[table].find(c => c.key === key), t);
+  assert.equal(v('rec', 'slot', { 'p.routes_run': 500, 'p.slot_routes': 125 }), 25);
+  for (const t of [{}, { 'p.routes_run': 500, 'p.slot_routes': null }, { 'p.routes_run': 16, 'p.slot_routes': 20 }, { 'p.routes_run': null, 'p.slot_routes': 2 }]) assert.equal(v('rec', 'slot', t), null);
+  assert.equal(v('rush', 'evdt', { 'p.evaded_tackles': 40, 'p.touches': 200 }), 0.2);
+  assert.equal(v('rush', 'evd', {}), null);
+});
+test('per route: targets and yards over routes, blank without routes', () => {
+  const v = (key, t) => E.laStatVal(E.PP_COLS.rec.find(c => c.key === key), t), t = { 'p.routes_run': 400, 'p.targets': 100, 'p.receiving_yards': 1000 };
+  assert.equal(v('tprr', t), 25);
+  assert.equal(v('yprr', t), 2.5);
+  for (const k of ['tprr', 'yprr']) for (const r of [null, 0]) assert.equal(v(k, { ...t, 'p.routes_run': r }), null);
 });

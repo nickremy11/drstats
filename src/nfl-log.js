@@ -35,7 +35,7 @@ const DROP = /^(pos_rank|rank_|pts_|tm_|gms|idp_|anytime|first_td|cmp_pct|penalt
 
 // The file versions. Bump one when its contents change, with LA_FILE_V in
 // league-analytics.js (browsers keep a past season for a month).
-const FILE_V = { log: 3, defense: 1, other: 1, extra: 2 };
+const FILE_V = { log: 3, defense: 1, other: 1, extra: 3 };
 const fileKey = (kind, season) => `nfl_${kind}_v${FILE_V[kind]}_${season}`;
 
 const OTHER_POS = { K: 'K', DEF: 'DEF', DL: 'DL', DE: 'DL', DT: 'DL', NT: 'DL', LB: 'LB', ILB: 'LB', OLB: 'LB', MLB: 'LB', DB: 'DB', CB: 'DB', S: 'DB', SS: 'DB', FS: 'DB' };
@@ -54,7 +54,7 @@ export function completedWeeks(state, season) {
 }
 
 // No league scores these, so only the log gets them, for the Player stats tables.
-// Receiving yards after catch; rushing yards after contact; broken tackles.
+// Receiving yards after catch; rushing yards after contact; broken tackles (no longer shown).
 const LOG_ONLY = ['rec_yar', 'rush_yac', 'rush_btkl'];
 
 // One Sleeper week → [{pid, name, pos, team, opp, s}], players who played only.

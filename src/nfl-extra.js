@@ -14,9 +14,10 @@
 //   ryoe, ryoeAtt      Next Gen Stats' rush yards over expected: only games with 10+
 //                      carries. `ryoe` on the file is its whole-season line, which
 //                      counts every carry but only lists regular runners
-//   yac, brk           yards after contact and broken tackles, only where Sleeper has
-//                      none for the game (much of Week 18, 2025)
-const COLS = ['passAir', 'recAir', 'scr', 'fdPass', 'fdRush', 'fdRec', 'rzRush', 'rzTgt', 'cpoe', 'cpoeN', 'ryoe', 'ryoeAtt', 'yac', 'brk'];
+//   run10, rec20       runs of 10+ yards (scrambles included), catches of 20+
+//   yac                yards after contact, only where Sleeper has none for the game
+//                      (much of Week 18, 2025)
+const COLS = ['passAir', 'recAir', 'scr', 'fdPass', 'fdRush', 'fdRec', 'rzRush', 'rzTgt', 'cpoe', 'cpoeN', 'ryoe', 'ryoeAtt', 'run10', 'rec20', 'yac'];
 const BASE = 'https://github.com/nflverse/nflverse-data/releases/download';
 const TEAM = { LAR: 'LA', WSH: 'WAS', JAC: 'JAX', OAK: 'LV' };      // Sleeper's → nflverse's
 
@@ -73,8 +74,8 @@ async function eachRow(url, row) {
 
 // Pure: the season's log file + what nflverse says → the extra file.
 //   stats:   [{id, name, team, week, att, car, tgt, rec, yds, passAir, recAir, fdPass, fdRush, fdRec}]
-//   plays:   {"id|week": {scr, rzRush, rzTgt, cpoe, cpoeN}}
-//   contact: {"week|TEAM|name": {yac, brk}}
+//   plays:   {"id|week": {scr, rzRush, rzTgt, cpoe, cpoeN, run10, rec20}}
+//   contact: {"week|TEAM|name": {yac}}
 //   ngs:     [{id, week (0 = season), yards, att}]
 export function buildExtra(log, stats, plays = {}, contact = {}, ngs = []) {
   const add = (m, k, v) => (m.get(k) || m.set(k, []).get(k)).push(v);
@@ -134,11 +135,14 @@ export async function pullExtra(log) {
       if (g('qb_scramble') === '1') add(rusher, 'scr', 1);
       const cpoe = g('cpoe');
       if (cpoe && cpoe !== 'NA') { add(passer, 'cpoe', +cpoe); add(passer, 'cpoeN', 1); }
+      if (g('two_point_attempt') === '1') return;
+      if (num(g('rushing_yards')) >= 10) add(rusher, 'run10', 1);
+      if (num(g('receiving_yards')) >= 20) add(target, 'rec20', 1);
       const spot = g('yardline_100');
-      if (spot && +spot <= 20 && g('two_point_attempt') !== '1') { if (g('rush_attempt') === '1') add(rusher, 'rzRush', 1); add(target, 'rzTgt', 1); }
+      if (spot && +spot <= 20) { if (g('rush_attempt') === '1') add(rusher, 'rzRush', 1); add(target, 'rzTgt', 1); }
     }),
     eachRow(`${BASE}/pfr_advstats/advstats_week_rush_${y}.csv`, g => {
-      if (g('game_type') === 'REG') contact[`${+g('week')}|${g('team')}|${nameKey(g('pfr_player_name'))}`] = { yac: num(g('rushing_yards_after_contact')), brk: num(g('rushing_broken_tackles')) };
+      if (g('game_type') === 'REG') contact[`${+g('week')}|${g('team')}|${nameKey(g('pfr_player_name'))}`] = { yac: num(g('rushing_yards_after_contact')) };
     }),
     eachRow(`${BASE}/nextgen_stats/ngs_rushing.csv.gz`, g => {
       if (+g('season') === y && g('season_type') === 'REG') ngs.push({ id: g('player_gsis_id'), week: +g('week'), yards: num(g('rush_yards_over_expected')), att: num(g('rush_attempts')) });

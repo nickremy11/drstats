@@ -10,13 +10,18 @@ const PP_ROUTES = [
   // A few barely used players have more slot routes than routes: no rate for them.
   { key: 'slot', label: 'Slot %', tip: 'Share of his routes run from the slot, from 2021' + PP_TIP, dp: 1, pct: true,
     f: t => t['p.slot_routes'] > t['p.routes_run'] ? null : ppRate('p.slot_routes', 'p.routes_run', 100)(t), n: t => t['p.routes_run'] || 0 },
+  // Both sides from the export, so a newer week in our own stats can't skew them.
+  { key: 'tprr', label: 'TPRR', tip: 'Targets per route run' + PP_TIP, dp: 1, pct: true, f: ppRate('p.targets', 'p.routes_run', 100), n: t => t['p.routes_run'] || 0 },
+  { key: 'yprr', label: 'YPRR', tip: 'Receiving yards per route run' + PP_TIP, dp: 2, f: ppRate('p.receiving_yards', 'p.routes_run', 1), n: t => t['p.routes_run'] || 0 },
 ].map(c => ({ ...c, group: 'Routes 🔒', priv: true }));
 // Their own juke rate divides every evaded tackle by carries alone, so it's worked out per touch.
 const PP_EVADED = [
   { key: 'evd', label: 'Evaded', tip: 'Evaded tackles, on runs and catches' + PP_TIP, dp: 0, f: t => t['p.evaded_tackles'] ?? null },
   { key: 'evdt', label: 'Per touch', tip: 'Evaded tackles per touch (carries + catches)' + PP_TIP, dp: 2, f: ppRate('p.evaded_tackles', 'p.touches', 1), n: t => t['p.touches'] || 0 },
 ].map(c => ({ ...c, group: 'Tackles 🔒', priv: true }));
-const PP_COLS = { RB: [...PP_EVADED, ...PP_ROUTES], WR: PP_ROUTES, TE: PP_ROUTES };
+// Evaded tackles follow the rushing stats; routes sit between the receiving counts and rates.
+const PP_BEFORE = { 'Tackles 🔒': 'Fumbles', 'Routes 🔒': LA_REC_RATES };
+const PP_COLS = { rush: PP_EVADED, rec: PP_ROUTES };
 
 // ── Matching ── {pid: his row} for one season. Name and position first; a shared or
 // differently spelled name is settled by the season's totals.
@@ -112,7 +117,7 @@ async function ppOn() {
   if (PP.on) return;
   PP.on = true;
   const seq = ++PP.seq;
-  for (const [pos, cols] of Object.entries(PP_COLS)) LA_STATS[pos].splice(LA_STATS[pos].findIndex(c => c.group === 'Receiving'), 0, ...cols);
+  for (const [tb, cols] of Object.entries(PP_COLS)) for (const c of cols) LA_STATS[tb].splice(LA_STATS[tb].findIndex(x => x.group === PP_BEFORE[c.group]), 0, c);
   STP.priv = { add: ppAdd, draw: ppDraw };
   if (STP.q && !STP.touched) stpReadCols(STP.q);      // a link that sorts or filters by one of these
   try { const d = await ppCall('GET'); if (seq !== PP.seq) return; ppSet(d); }
@@ -124,11 +129,11 @@ function ppOff() {
   PP.seq++;
   Object.assign(PP, { on: false, data: null, maps: new WeakMap(), msg: '', err: false, busy: false });
   STP.priv = null;
-  for (const pos of Object.keys(PP_COLS)) {
-    LA_STATS[pos].splice(0, Infinity, ...LA_STATS[pos].filter(c => !c.priv));
-    const gone = new Set(PP_COLS[pos].map(c => c.key));
-    if (gone.has(STP.sort[pos]?.key)) delete STP.sort[pos];
-    if (STP.conds[pos]) STP.conds[pos] = STP.conds[pos].filter(c => !gone.has(c.key));
+  for (const tb of Object.keys(PP_COLS)) {
+    LA_STATS[tb].splice(0, Infinity, ...LA_STATS[tb].filter(c => !c.priv));
+    const gone = new Set(PP_COLS[tb].map(c => c.key));
+    if (gone.has(STP.sort[tb]?.key)) delete STP.sort[tb];
+    if (STP.conds[tb]) STP.conds[tb] = STP.conds[tb].filter(c => !gone.has(c.key));
   }
   ppDraw();
   if (document.getElementById('stp-out') && STP.logs.length) stpDraw();

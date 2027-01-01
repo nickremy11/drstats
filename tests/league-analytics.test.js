@@ -208,27 +208,43 @@ test('worker: snap share comes from offensive snaps, or all snaps before 2020', 
 
 // ── Player stats ──
 const extra = import('../src/nfl-extra.js');
-const statOf = (row, pos, key) => E.laStatVal(E.LA_STATS[pos].find(c => c.key === key), row.t);
+const statOf = (row, table, key) => E.laStatVal(E.LA_STATS[table].find(c => c.key === key), row.t);
 
 test('player stats: weeks, team and traded players', async () => {
   const log = await splitLog(2025, [[1, 'a', 'A', { rec_tgt: 4, rec: 2, rec_yd: 30, rec_yar: 10 }], [2, 'a', 'A', { rec_tgt: 6, rec: 3, rec_yd: 20 }], [3, 'a', 'B', { rec_tgt: 5, rec: 5, rec_yd: 50 }],
     [1, 'm', 'A', { rec_tgt: 6 }], [4, 'n', 'A', { kr: 1 }, 0]]);
-  const run = o => E.laStatRows([log], {}, { pos: 'WR', weeksIn: l => new Set(l.weeks), ...o });
+  const run = o => E.laStatRows([log], {}, { table: 'rec', pos: ['WR'], weeksIn: l => new Set(l.weeks), ...o });
   const a = run({ pid: 'a' })[0];
-  assert.equal(a.team, 'A/B'); assert.equal(a.g, 3); assert.equal(statOf(a, 'WR', 'recy'), 100); assert.equal(statOf(a, 'WR', 'yacr'), 1);
-  near(statOf(a, 'WR', 'share'), 71.4); assert.equal(statOf(a, 'WR', 'adot'), null);      // 15 of 21; no air yards file
+  assert.equal(a.team, 'A/B'); assert.equal(a.g, 3); assert.equal(statOf(a, 'rec', 'recy'), 100); assert.equal(statOf(a, 'rec', 'yacr'), 1);
+  near(statOf(a, 'rec', 'share'), 71.4); assert.equal(statOf(a, 'rec', 'adot'), null);      // 15 of 21; no air yards file
   const onA = run({ pid: 'a', team: 'A' })[0];
-  assert.equal(onA.team, 'A'); assert.equal(onA.g, 2); assert.equal(statOf(onA, 'WR', 'recy'), 50);
+  assert.equal(onA.team, 'A'); assert.equal(onA.g, 2); assert.equal(statOf(onA, 'rec', 'recy'), 50);
   assert.equal(run({ pid: 'a', weeksIn: () => new Set([2, 3]) })[0].g, 2);
   assert.deepEqual(plain(run({})).map(r => r.pid).sort(), ['a', 'm']);                       // a returner with no touches isn't listed
 });
 
 test('player stats: a game without air yards is left out of ADOT, not counted as zero', async () => {
-  const log = await splitLog(2025, [[1, 'a', 'A', { rec_tgt: 4, rush_att: 5, rush_yac: 12, rush_btkl: 2 }], [2, 'a', 'A', { rec_tgt: 6, rush_att: 5 }]]);
-  const row = rows => { const r = E.laStatRows([log], { 2025: { cols: ['recAir', 'scr', 'yac', 'brk'], rows } }, { pos: 'WR', weeksIn: l => new Set(l.weeks) })[0]; return k => statOf(r, 'RB', k); };
-  assert.equal(row([['a', 1, 40]])('adot'), 10);
-  const v = row([['a', 1, 40, 0, 99, 9], ['a', 2, 20, 0, 8, 1]]);        // only week 2 lacks contact numbers
-  assert.equal(v('adot'), 6); assert.equal(v('yco'), 2); assert.equal(v('mtf'), 3);
+  const log = await splitLog(2025, [[1, 'a', 'A', { rec_tgt: 4, rush_att: 5, rush_yac: 12 }], [2, 'a', 'A', { rec_tgt: 6, rush_att: 5 }]]);
+  const row = rows => { const r = E.laStatRows([log], { 2025: { cols: ['recAir', 'scr', 'yac'], rows } }, { table: 'rec', weeksIn: l => new Set(l.weeks) })[0]; return (tb, k) => statOf(r, tb, k); };
+  assert.equal(row([['a', 1, 40]])('rec', 'adot'), 10);
+  const v = row([['a', 1, 40, 0, 99], ['a', 2, 20, 0, 8]]);        // only week 2 lacks contact numbers
+  assert.equal(v('rec', 'adot'), 6); assert.equal(v('rush', 'yco'), 2);
+});
+
+test('player stats: a table lists whoever did it, and the position filter narrows it', () => {
+  const log = { season: 2025, weeks: [1], keys: ['pass_att', 'rush_att', 'rec_tgt', 'snap'], players: { 1: ['Q', 'QB'], 2: ['R', 'RB'], 3: ['W', 'WR'], 4: ['T', 'TE'] },
+    rows: [['1', 1, 'A', 'B', 0, 30, 1, 5, 3, 60], ['2', 1, 'A', 'B', 1, 15, 2, 3, 3, 40], ['3', 1, 'A', 'B', 1, 1, 2, 9, 3, 55], ['4', 1, 'A', 'B', 2, 4, 3, 50]] };
+  const who = (table, pos) => E.laStatRows([log], {}, { table, pos, weeksIn: l => new Set(l.weeks) }).map(r => r.name + r.pos).join();
+  assert.equal(who('pass'), 'QQB'); assert.equal(who('rush'), 'QQB,RRB,WWR'); assert.equal(who('rec'), 'RRB,WWR,TTE');
+  assert.equal(who('rec', ['WR', 'TE']), 'WWR,TTE'); assert.equal(who('pass', ['RB']), '');
+});
+
+test('long plays: 10+ yard runs and 20+ yard catches by game, unknown without the file', async () => {
+  const { buildExtra } = await extra, log = await splitLog(2025, [[1, 'a', 'A', { rush_att: 9, rec_tgt: 4 }]]);
+  const { extra: x } = buildExtra(log, [{ id: 'G', name: 'a', team: 'A', week: 1, att: 0, car: 9, tgt: 4, rec: 0, yds: 0 }], { 'G|1': { run10: 3, rec20: 1 } });
+  const row = f => E.laStatRows([log], f, { table: 'rush', weeksIn: l => new Set(l.weeks) })[0];
+  assert.equal(statOf(row({ 2025: x }), 'rush', 'run10'), 3); assert.equal(statOf(row({ 2025: x }), 'rec', 'rec20'), 1);
+  assert.equal(statOf(row({}), 'rush', 'run10'), null);
 });
 
 test('extra file: matches by name, then by an identical line; ambiguous or unposted games stay out', async () => {
@@ -256,10 +272,10 @@ test('csv cells: quoted commas and doubled quotes', async () => {
 
 test('player stats: without the extra file its totals are unknown, and sack % counts scrambles as dropbacks', async () => {
   const log = await splitLog(2025, [[1, 'q', 'A', { pass_att: 30, pass_sack: 5 }], [2, 'q', 'A', { pass_att: 40, pass_sack: 1 }]]);
-  const run = x => E.laStatRows([log], x, { pos: 'WR', weeksIn: l => new Set(l.weeks) })[0];
-  assert.equal(statOf(run({}), 'QB', 'pass1d'), null); assert.equal(statOf(run({}), 'QB', 'sackp'), null);
+  const run = x => E.laStatRows([log], x, { table: 'pass', weeksIn: l => new Set(l.weeks) })[0];
+  assert.equal(statOf(run({}), 'pass', 'pass1d'), null); assert.equal(statOf(run({}), 'pass', 'sackp'), null);
   const r = run({ 2025: { cols: ['scr', 'fdPass', 'cpoe', 'cpoeN'], rows: [['q', 1, 5, 12, 60, 28], ['q', 2]] } });
-  assert.equal(statOf(r, 'QB', 'pass1d'), 12); assert.equal(statOf(r, 'QB', 'sackp'), 7.4); assert.equal(statOf(r, 'QB', 'cpoe'), 2.1);   // 6 of 81; 60 / 28
+  assert.equal(statOf(r, 'pass', 'pass1d'), 12); assert.equal(statOf(r, 'pass', 'sackp'), 7.4); assert.equal(statOf(r, 'pass', 'cpoe'), 2.1);   // 6 of 81; 60 / 28
 });
 
 test('RYOE: the season line for a full season, his 10-carry games for a stretch, a game in progress taken off', async () => {
@@ -269,7 +285,7 @@ test('RYOE: the season line for a full season, his 10-carry games for a stretch,
   const g = (id, week, yards, att) => ({ id, week, yards, att });
   const { extra: x } = buildExtra(log, [n('R', 'r', 1), n('R', 'r', 2), n('S', 's', 1)], {}, {}, [g('R', 0, 30, 37), g('R', 1, 6, 12), g('R', 3, 20, 20), g('S', 1, 4, 11)]);
   assert.deepEqual(plain(x.ryoe), { r: [10, 17] });
-  const run = (pid, weeks) => statOf(E.laStatRows([log], { 2025: x }, { pos: 'WR', pid, weeksIn: () => new Set(weeks) })[0], 'RB', 'ryoe');
+  const run = (pid, weeks) => statOf(E.laStatRows([log], { 2025: x }, { table: 'rush', pid, weeksIn: () => new Set(weeks) })[0], 'rush', 'ryoe');
   assert.equal(run('r', [1, 2]), 10); assert.equal(run('r', [1]), 6); assert.equal(run('r', [2]), null);
   assert.equal(run('s', [1, 2]), null); assert.equal(run('s', [1]), 4);
 });
@@ -287,4 +303,9 @@ test('team boxes: all 32 teams (and OAK), readable text, a traded player gets tw
   }
   assert.equal(lavTeam('LV/MIN').split('la-team').length, 3);
   assert.equal(lavTeam(''), ''); assert.equal(lavTeam('XXX'), 'XXX');
+});
+test('player stats: yards per team pass attempt counts every passer, only in games he played', () => {
+  const log = { season: 2025, weeks: [1, 2], keys: ['pass_att', 'rec_tgt', 'rec_yd', 'snap'], players: { 1: ['A', 'WR'], 2: ['Q', 'QB'], 3: ['R', 'QB'] },
+    rows: [['1', 1, 'BUF', 'NYJ', 1, 8, 2, 90, 3, 50], ['2', 1, 'BUF', 'NYJ', 0, 25, 3, 50], ['3', 1, 'BUF', 'NYJ', 0, 5, 3, 9], ['2', 2, 'BUF', 'MIA', 0, 40, 3, 60]] };
+  assert.equal(statOf(E.laStatRows([log], {}, { table: 'rec', pos: ['WR'], weeksIn: l => new Set(l.weeks) })[0], 'rec', 'yptpa'), 3);
 });
