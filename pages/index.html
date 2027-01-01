@@ -280,7 +280,7 @@ function drReadUrl() {
 // /api/private/stats, which checks the account itself.
 async function drPrivate() {
   if (!DR.auth?.is_admin) return window.ppOff?.();
-  DR.priv ||= new Promise((ok, no) => document.head.append(Object.assign(document.createElement('script'), { src: '/private-stats.js?v=20270101c', onload: ok, onerror: no })));
+  DR.priv ||= new Promise((ok, no) => document.head.append(Object.assign(document.createElement('script'), { src: '/private-stats.js?v=20270101d', onload: ok, onerror: no })));
   try { await DR.priv; } catch (_) { DR.priv = null; return; }
   if (DR.auth?.is_admin) ppOn();
 }

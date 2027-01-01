@@ -8,9 +8,9 @@ const vm = require('vm');
 const worker = import('../src/private-stats.js');
 const pages = path.join(__dirname, '..', 'pages'), helper = path.join(__dirname, '..', '..', 'sleeper-helper', 'pages');
 const src = [[helper, 'shared-core.js'], [helper, 'shared-utils.js'], [pages, 'league-analytics.js'], [pages, 'private-stats.js']].map(f => fs.readFileSync(path.join(...f), 'utf8')).join('\n');
-const ctx = { console, URLSearchParams, location: { hostname: 'helper.ffhistorian.com' }, window: { addEventListener() {} } };
+const ctx = { console, URLSearchParams, location: { hostname: 'helper.ffhistorian.com' }, window: { addEventListener() {} }, STP: { logs: [], team: '' }, stpWeeksIn: l => new Set(l.weeks) };
 vm.createContext(ctx);
-const E = vm.runInContext(`${src}\n;({ ppMatch, PP_COLS, laStatVal })`, ctx);
+const E = vm.runInContext(`${src}\n;({ ppMatch, ppAdd, PP, STP, PP_COLS, laStatVal })`, ctx);
 
 const HEAD = 'name,position,status,season,routes_run,route_participation,slot_routes,evaded_tackles,targets,receptions,receiving_yards,carries,rushing_yards';
 const CSV = `${HEAD}\nAl Back,RB,active,2026,200,50.5,,40,30,20,150,180,800\nAl Back,RB,active,2026,200,50.5,,40,30,20,150,180,800\nBo Wide,WR,active,2026,500,90,125,,120,80,1000,,\nCy Arm,QB,active,2026,,,,,,,,30,100`;
@@ -85,4 +85,16 @@ test('per route: targets and yards over routes, blank without routes', () => {
   assert.equal(v('tprr', t), 25);
   assert.equal(v('yprr', t), 2.5);
   for (const k of ['tprr', 'yprr']) for (const r of [null, 0]) assert.equal(v(k, { ...t, 'p.routes_run': r }), null);
+});
+test("rates use Sleeper's totals, through the week the export covers", () => {
+  const log = { season: 2026, weeks: [1, 2, 3], keys: ['rec_tgt', 'rec', 'rec_yd', 'rush_att', 'snap'], players: { 1: ['Mike Evans', 'WR'], 2: ['Al Back', 'RB'] },
+    rows: [1, 2, 3].flatMap(w => [['1', w, 'SF', 'LA', 0, 10, 1, 5, 2, 70, 4, 60], ['2', w, 'SF', 'LA', 0, 2, 1, 2, 2, 9, 3, 18, 4, 50]]) };
+  const cols = ['routes_run', 'evaded_tackles', 'targets', 'receptions', 'receiving_yards', 'carries', 'rushing_yards'];
+  E.PP.data = { cols, rows: [['Mike Evans', 'WR', 2026, 50, 0, 21, 10, 222, 0, 0], ['Al Back', 'RB', 2026, 30, 10, 4, 4, 18, 36, 0]] };
+  E.STP.logs = [log];
+  const rows = ['1', '2'].map(pid => ({ pid, season: 2026, t: {} })), v = (i, tb, key) => E.laStatVal(E.PP_COLS[tb].find(c => c.key === key), rows[i].t);
+  E.ppAdd(rows);
+  assert.equal(E.ppMatch(log, E.PP.data).through, 2);          // their catches stop at Week 2
+  assert.equal(v(0, 'rec', 'yprr'), 2.8); assert.equal(v(0, 'rec', 'tprr'), 40);      // 140 yards, not 222 or 210
+  assert.equal(v(1, 'rush', 'evdt'), 0.25);
 });

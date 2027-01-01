@@ -10,14 +10,14 @@ const PP_ROUTES = [
   // A few barely used players have more slot routes than routes: no rate for them.
   { key: 'slot', label: 'Slot %', tip: 'Share of his routes run from the slot, from 2021' + PP_TIP, dp: 1, pct: true,
     f: t => t['p.slot_routes'] > t['p.routes_run'] ? null : ppRate('p.slot_routes', 'p.routes_run', 100)(t), n: t => t['p.routes_run'] || 0 },
-  // Both sides from the export, so a newer week in our own stats can't skew them.
-  { key: 'tprr', label: 'TPRR', tip: 'Targets per route run' + PP_TIP, dp: 1, pct: true, f: ppRate('p.targets', 'p.routes_run', 100), n: t => t['p.routes_run'] || 0 },
-  { key: 'yprr', label: 'YPRR', tip: 'Receiving yards per route run' + PP_TIP, dp: 2, f: ppRate('p.receiving_yards', 'p.routes_run', 1), n: t => t['p.routes_run'] || 0 },
+  // Their routes, Sleeper's targets and yards over the same weeks (ppBase).
+  { key: 'tprr', label: 'TPRR', tip: "Targets per route run: Sleeper's targets, PlayerProfiler's routes (only you can see this)", dp: 1, pct: true, f: ppRate('p.targets', 'p.routes_run', 100), n: t => t['p.routes_run'] || 0 },
+  { key: 'yprr', label: 'YPRR', tip: "Receiving yards per route run: Sleeper's yards, PlayerProfiler's routes (only you can see this)", dp: 2, f: ppRate('p.receiving_yards', 'p.routes_run', 1), n: t => t['p.routes_run'] || 0 },
 ].map(c => ({ ...c, group: 'Routes 🔒', priv: true }));
 // Their own juke rate divides every evaded tackle by carries alone, so it's worked out per touch.
 const PP_EVADED = [
   { key: 'evd', label: 'Evaded', tip: 'Evaded tackles, on runs and catches' + PP_TIP, dp: 0, f: t => t['p.evaded_tackles'] ?? null },
-  { key: 'evdt', label: 'Per touch', tip: 'Evaded tackles per touch (carries + catches)' + PP_TIP, dp: 2, f: ppRate('p.evaded_tackles', 'p.touches', 1), n: t => t['p.touches'] || 0 },
+  { key: 'evdt', label: 'Per touch', tip: "Evaded tackles per touch: Sleeper's carries and catches, PlayerProfiler's evaded tackles (only you can see this)", dp: 2, f: ppRate('p.evaded_tackles', 'p.touches', 1), n: t => t['p.touches'] || 0 },
 ].map(c => ({ ...c, group: 'Tackles 🔒', priv: true }));
 // Evaded tackles follow the rushing stats; routes sit between the receiving counts and rates.
 const PP_BEFORE = { 'Tackles 🔒': 'Fumbles', 'Routes 🔒': LA_REC_RATES };
@@ -54,7 +54,28 @@ function ppMatch(log, data) {
       || (plays >= 20 && pick(p => p.pos === r[1] && p.key.split(' ').some(w => words.has(w)), 3)));
     if (best) give(r, best); else if (plays >= 20) missed.push(r[0]);
   }
-  return { by: out, missed };
+  return { by: out, missed, ...ppBase(log, ix, out, at) };
+}
+// Sleeper's own totals for the weeks the export covers, so every table has one set of yards.
+// PlayerProfiler gives the catcher the yards after a lateral; the official stats, and Sleeper,
+// give them to whoever ran (Mike Evans to Deebo Samuel, 80 yards, Week 3 of 2026). An export doesn't say how far it goes, so it's the
+// week where everyone's carries and catches add up closest to theirs.
+function ppBase(log, ix, by, at) {
+  const keys = ['rec_tgt', 'rec', 'rec_yd', 'rush_att'], sum = {}, totals = {};
+  let best = Infinity, through = 0;
+  for (const pid of Object.keys(by)) sum[pid] = { rec_tgt: 0, rec: 0, rec_yd: 0, rush_att: 0 };
+  for (const w of log.weeks) {
+    let off = 0;
+    for (const [pid, r] of Object.entries(by)) {
+      for (const g of ix.by[pid] || []) if (g.w === w && !laVoided(log.season, w, g.team)) for (let i = 4; i < g.row.length; i += 2) {
+        const k = log.keys[g.row[i]];
+        if (keys.includes(k)) sum[pid][k] += g.row[i + 1];
+      }
+      off += Math.abs(sum[pid].rec - (r[at.receptions] || 0)) + Math.abs(sum[pid].rush_att - (r[at.carries] || 0));
+    }
+    if (off <= best) { best = off; through = w; for (const pid in sum) totals[pid] = { ...sum[pid] }; }
+  }
+  return { through, totals };
 }
 function ppMap(log) {
   let m = PP.maps.get(log);
@@ -67,10 +88,10 @@ function ppAdd(rows) {
   const at = PP.data.cols.map((c, i) => ['p.' + c, i + 3]), logs = {};
   for (const l of STP.logs) { const w = stpWeeksIn(l); logs[l.season] = l.weeks.every(x => w.has(x)) && l; }
   for (const r of rows) {
-    const log = logs[r.season], mine = log && ppMap(log).by[r.pid];
+    const log = logs[r.season], map = log && ppMap(log), mine = map?.by[r.pid], own = map?.totals[r.pid];
     if (!mine || (STP.team && teamsOf(laSplitIndex(log).by[r.pid]) > 1)) continue;
     for (const [k, i] of at) r.t[k] = mine[i];
-    r.t['p.touches'] = (r.t['p.carries'] || 0) + (r.t['p.receptions'] || 0);
+    Object.assign(r.t, { 'p.targets': own.rec_tgt, 'p.receiving_yards': own.rec_yd, 'p.touches': own.rush_att + own.rec });
   }
 }
 
@@ -81,8 +102,9 @@ function ppDraw() {
   if (!PP.on || !out) return el?.remove();
   if (!el) { el = Object.assign(document.createElement('section'), { id: 'pp-card', className: 'az-sg-card' }); el.setAttribute('aria-label', 'Private columns'); out.after(el); }
   const d = PP.data, seasons = [...new Set((d?.rows || []).map(r => r[2]))].sort(), missed = d?.rows.length ? STP.logs.flatMap(l => ppMap(l).missed.map(n => `${n} (${l.season})`)) : [];
+  const behind = d?.rows.length ? STP.logs.filter(l => seasons.includes(l.season) && ppMap(l).through < l.weeks[l.weeks.length - 1]).map(l => `${l.season} only goes through Week ${ppMap(l).through}`) : [];
   el.innerHTML = `<div class="az-sg-hdr"><h2>🔒 Private columns</h2><span class="az-sg-meta">Only your account can see these</span></div>
-    <p class="az-sg-note" style="margin-top:0">${!d ? '' : d.rows.length ? `PlayerProfiler, ${stpRanges(seasons, '–', ', ')}, uploaded ${new Date(d.updated).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}. Season totals as of that export, so they're blank when you pick certain weeks, or one team of a player who was traded.`
+    <p class="az-sg-note" style="margin-top:0">${!d ? '' : d.rows.length ? `PlayerProfiler, ${stpRanges(seasons, '–', ', ')}, uploaded ${new Date(d.updated).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}. Season totals as of that export, so they're blank when you pick certain weeks, or one team of a player who was traded. Yards, targets, catches and carries are Sleeper's.${behind.length ? ` ${behind.join('; ')}: upload a newer export to catch up.` : ''}`
       : 'Nothing uploaded yet. Add a PlayerProfiler export to get routes, slot rate and evaded tackles.'}${missed.length ? ` Not matched to a player: ${esc(missed.join(', '))}.` : ''}</p>
     <div class="la-bar" style="margin:10px 0 4px"><input type="file" id="pp-file" accept=".csv,text/csv" hidden onchange="ppUpload(this.files[0])">
       <button class="lm-pill" onclick="document.getElementById('pp-file').click()"${PP.busy ? ' disabled' : ''}>${d?.rows.length ? 'Upload a newer export' : 'Upload an export (.csv)'}</button>
