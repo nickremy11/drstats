@@ -234,6 +234,31 @@ test('worker: snap share comes from offensive snaps, or all snaps before 2020', 
 });
 
 // ── Player stats ──
+test('splits: night and day, opponents and coaches put each game on the right side', async () => {
+  const log = await splitLog(2018, [[1, 'a', 'A', { rec_tgt: 1 }], [2, 'a', 'A', { rec_tgt: 2 }], [3, 'a', 'B', { rec_tgt: 3 }], [4, 'a', 'B', { rec_tgt: 4 }]]);
+  for (const [i, opp] of ['OAK', 'X', 'X', 'Y'].entries()) log.rows[i][3] = opp;
+  const games = { 2018: { rows: [[1, 'A', '18:59', 'Hal', 'Oz', 'D1'], [1, 'LV', '18:59', 'Jon', 'Jon', 'Jon'], [2, 'A', '19:00', 'Hal', 'Oz', 'D1'], [2, 'X', '19:00', 'Xi', 'O', 'Dee'],
+    [3, 'B', '09:30', 'Oz', 'Oz', 'D2'], [3, 'X', '09:30', 'New', 'O', 'Dee']] } };                 // week 4 isn't in the file
+  const on = (by, ...vals) => plain(E.laSplitGames([log], 'a', '', { scoring: PT, by, vals, games })).reverse().map(g => ({ with: 1, without: 0, unknown: null })[g.kind]);
+  assert.deepEqual(on('time', 'night'), [0, 1, 0, null]);
+  assert.deepEqual(on('opp', 'LV'), [1, 0, 0, null]);
+  assert.deepEqual(on('opp', 'LV', 'X'), [1, 1, 1, null]);
+  assert.deepEqual(on('vs', 'h:Jon'), [1, 0, 0, null]);
+  assert.deepEqual(on('vs', 'd:Dee'), [0, 1, 1, null]);
+  assert.deepEqual(on('with', 'o:Oz'), [1, 1, 1, null]);
+  assert.deepEqual(on('with', 'h:Oz'), [0, 0, 1, null]);
+});
+
+test('games file: two rows a game in Sleeper team codes, and a hole in the coaches fails', async () => {
+  const { buildGames } = await import('../src/nfl-games.js');
+  const kicks = Array.from({ length: 256 }, (_, i) => ({ week: i + 1, home: 'LA', away: 'OAK', at: '20:20' }));
+  const calls = Object.fromEntries(kicks.flatMap(k => [[`${k.week}|LAR`, ['H', 'O', 'D']], [`${k.week}|LV`, ['h', 'o', 'd']]]));
+  const f = buildGames(2018, kicks, calls);
+  assert.deepEqual(f.rows.slice(0, 2), [[1, 'LV', '20:20', 'h', 'o', 'd'], [1, 'LAR', '20:20', 'H', 'O', 'D']]);
+  assert.throws(() => buildGames(2018, kicks, {}), /incomplete/);
+  assert.throws(() => buildGames(2018, kicks.slice(9, 99), calls));
+});
+
 const extra = import('../src/nfl-extra.js');
 const statOf = (row, table, key) => E.laStatVal(E.LA_STATS[table].find(c => c.key === key), row.t);
 

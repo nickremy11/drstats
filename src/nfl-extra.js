@@ -54,7 +54,7 @@ async function download(url, tries = 5) {
 
 // Read a CSV as it downloads (a season's play-by-play is 85 MB unzipped, about a
 // second's work). `row` gets a getter by column name.
-async function eachRow(url, row) {
+export async function eachRow(url, row) {
   const r = await download(url);
   const text = (url.endsWith('.gz') ? r.body.pipeThrough(new DecompressionStream('gzip')) : r.body).pipeThrough(new TextDecoderStream());
   let rest = '', at = null;
