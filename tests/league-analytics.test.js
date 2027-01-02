@@ -394,3 +394,10 @@ test('xPPG: a game without touches is zero, one the file lacks is left out of xP
   assert.equal(by([1, 2])('ppg'), 6); assert.equal(by([1, 2])('xppg'), 6); assert.equal(by([1, 2])('fpoe'), 4);      // week 2 is unknown
   assert.equal(by([1], {})('xppg'), null); assert.equal(by([1], {})('ppg'), 10);
 });
+test('stat files: browsers keep a past season for a year, the current one for an hour', async () => {
+  const { handleNflLog } = await worker;
+  const kv = { get: async () => ({ season: '2026', week: 17, season_type: 'regular' }), getWithMetadata: async () => ({ value: '{}', metadata: { through: 18 } }) };
+  const rule = async y => (await handleNflLog({ SLEEPER_KV: kv }, new URL(`https://x/api/nfl/xfp?season=${y}`))).headers.get('Cache-Control');
+  assert.equal(await rule(2025), 'public, max-age=31536000, immutable');
+  assert.equal(await rule(2026), 'public, max-age=3600, stale-while-revalidate=86400');
+});

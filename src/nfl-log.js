@@ -24,7 +24,7 @@ import { pullXfp } from './nfl-xfp.js';
 
 // Every response is the same for every caller, so any site may read it.
 export const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, OPTIONS' };
-const cacheFor = maxAge => ({ 'Cache-Control': `public, max-age=${maxAge}` });
+const cacheFor = rule => ({ 'Cache-Control': `public, ${rule}` });
 const jsonBody = (body, extra = {}) => new Response(body, { headers: { ...CORS, 'Content-Type': 'application/json;charset=UTF-8', ...extra } });
 
 const STATS = 'https://api.sleeper.com/stats/nfl';
@@ -32,15 +32,17 @@ const STATE = 'https://api.sleeper.app/v1/state/nfl';
 export const NFL_LOG_FIRST = 2018;
 const lastWeek = season => season < 2021 ? 17 : 18;   // the 17th game came in 2021
 const POS = { QB: 'QB', RB: 'RB', FB: 'RB', WR: 'WR', TE: 'TE' };
-const PAST_BROWSER = 60 * 60 * 24 * 30;
-const LIVE_BROWSER = 60 * 15;
+// A past season never changes under one file version. The current one changes about once
+// a day: after an hour a browser still shows its copy at once and checks behind it.
+const PAST_BROWSER = `max-age=${60 * 60 * 24 * 365}, immutable`;
+const LIVE_BROWSER = `max-age=${60 * 60}, stale-while-revalidate=${60 * 60 * 24}`;
 
 // Rates, ranks, snap counts and Sleeper's own totals: nothing a league scores.
 // bonus_rec_{pos} is only receptions again; the reader prices it off `rec`.
 const DROP = /^(pos_rank|rank_|pts_|tm_|gms|idp_|anytime|first_td|cmp_pct|penalty)|_(snp|ypa|ypc|ypr|ypt|lng|rtg|yar|yac|btkl)$|_rz_|_air_yd$|_tkl_loss|^(gs|gp|snp|bonus_rec_(qb|rb|wr|te))$/;
 
 // The file versions. Bump one when its contents change, with LA_FILE_V in
-// league-analytics.js (browsers keep a past season for a month).
+// league-analytics.js (browsers keep a past season for a year).
 const FILE_V = { log: 3, defense: 1, other: 1, extra: 4, line: 1, games: 1, xfp: 1 };
 const fileKey = (kind, season) => `nfl_${kind}_v${FILE_V[kind]}_${season}`;
 
