@@ -73,6 +73,25 @@ export async function eachRow(url, row) {
   if (rest) line(rest);
 }
 
+// Finds a log row among another source's games: [{name, team (nflverse's code), week, att, car, tgt, rec, yds}].
+// By name (two of a name on one team: the Jets' Michael Carters, told apart by
+// carries and targets); spelled differently, by an identical line that week.
+// (row, n: its stats by name) → the game, or null when it's missing or ambiguous.
+export function matchGames(log, stats) {
+  const add = (m, k, v) => (m.get(k) || m.set(k, []).get(k)).push(v), byName = new Map(), byLine = new Map();
+  for (const s of stats) {
+    add(byName, `${s.week}|${s.team}|${nameKey(s.name)}`, s);
+    add(byLine, `${s.week}|${s.team}|${s.att}|${s.tgt}|${s.rec}|${s.yds}`, s);
+  }
+  return (r, n) => {
+    const team = TEAM[r[2]] || r[2];
+    let hit = byName.get(`${r[1]}|${team}|${nameKey(log.players[r[0]][0])}`);
+    if (hit?.length > 1) hit = hit.filter(s => s.car === n('rush_att') && s.tgt === n('rec_tgt') && s.att === n('pass_att'));
+    if (hit?.length !== 1) hit = n('pass_att') || n('rec_tgt') ? byLine.get(`${r[1]}|${team}|${n('pass_att')}|${n('rec_tgt')}|${n('rec')}|${n('rec_yd')}`) : null;
+    return hit?.length === 1 ? hit[0] : null;
+  };
+}
+
 // Pure: the season's log file + what nflverse says → the extra file.
 //   stats:   [{id, name, team, week, att, car, tgt, rec, yds, passAir, recAir, fdPass, fdRush, fdRec}]
 //   plays:   {"id|week": {scr, rzRush, rzTgt, cpoe, cpoeN, run10, rec20}}
@@ -80,12 +99,7 @@ export async function eachRow(url, row) {
 //   ngs:     [{id, week (0 = season), yards, att}]
 //   first:   {id: rookie season}
 export function buildExtra(log, stats, plays = {}, contact = {}, ngs = [], first = {}) {
-  const add = (m, k, v) => (m.get(k) || m.set(k, []).get(k)).push(v);
-  const byName = new Map(), byLine = new Map(), key = Object.fromEntries(log.keys.map((k, i) => [k, i]));
-  for (const s of stats) {
-    add(byName, `${s.week}|${s.team}|${nameKey(s.name)}`, s);
-    add(byLine, `${s.week}|${s.team}|${s.att}|${s.tgt}|${s.rec}|${s.yds}`, s);
-  }
+  const key = Object.fromEntries(log.keys.map((k, i) => [k, i])), find = matchGames(log, stats);
   const over = Object.fromEntries(ngs.map(n => [`${n.id}|${n.week}`, n]));
   const rows = [], through = new Set(stats.map(s => s.week)), pids = {}, carries = {};
   let missed = 0;
@@ -95,13 +109,9 @@ export function buildExtra(log, stats, plays = {}, contact = {}, ngs = [], first
     const n = k => v[key[k]] || 0, week = r[1], team = TEAM[r[2]] || r[2];
     if (!through.has(week) || !(n('pass_att') || n('rec_tgt') || n('rush_att'))) continue;
     const id = `${week}|${team}|${nameKey(log.players[r[0]][0])}`;
-    // By name (two of a name on one team: the Jets' Michael Carters, told apart by
-    // carries and targets); spelled differently, by an identical line that week.
-    let hit = byName.get(id);
-    if (hit?.length > 1) hit = hit.filter(s => s.car === n('rush_att') && s.tgt === n('rec_tgt') && s.att === n('pass_att'));
-    if (hit?.length !== 1) hit = n('pass_att') || n('rec_tgt') ? byLine.get(`${week}|${team}|${n('pass_att')}|${n('rec_tgt')}|${n('rec')}|${n('rec_yd')}`) : null;
-    if (hit?.length !== 1) { missed++; continue; }
-    const s = hit[0], o = over[`${s.id}|${week}`];
+    const s = find(r, n);
+    if (!s) { missed++; continue; }
+    const o = over[`${s.id}|${week}`];
     const all = { ...s, ...plays[`${s.id}|${week}`], ...(o && { ryoe: o.yards, ryoeAtt: o.att }), ...(n('rush_att') && !n('rush_yac') ? contact[id] : null) };
     pids[s.id] = r[0]; carries[s.id] = (carries[s.id] || 0) + n('rush_att');
     const row = COLS.map(c => Math.round((all[c] || 0) * 100) / 100);

@@ -12,7 +12,7 @@ const helper = path.join(__dirname, '..', '..', 'sleeper-helper', 'pages');
 const src = [[helper, 'shared-core.js'], [helper, 'shared-utils.js'], [pages, 'league-analytics.js']].map(f => fs.readFileSync(path.join(...f), 'utf8')).join('\n');
 const ctx = { console, URLSearchParams, location: { hostname: 'helper.ffhistorian.com' }, window: { addEventListener() {} } };
 vm.createContext(ctx);
-const E = vm.runInContext(`${src}\n;({ laPhi, laSlots, laWar, laTiers, laDefense, laOtherSlots, laPosTiers, laFill, LA_MATCH, laOppLook, laBaseline, laSplitGames, laSplitLine, laTeammates, laSeasonBar, laStatRows, laStatVal, LA_STATS })`, ctx);
+const E = vm.runInContext(`${src}\n;({ laPhi, laSlots, laWar, laTiers, laDefense, laOtherSlots, laPosTiers, laFill, LA_MATCH, laOppLook, laBaseline, laSplitGames, laSplitLine, laTeammates, laSeasonBar, laStatRows, laStatVal, LA_STATS, laExpected })`, ctx);
 const plain = v => JSON.parse(JSON.stringify(v));
 const worker = import('../src/nfl-log.js');
 const near = (a, b, e = 1e-6) => assert.ok(Math.abs(a - b) < e, `${a} vs ${b}`);
@@ -369,4 +369,28 @@ test('career year: from the rookie season, missed seasons included, unknown with
   assert.deepEqual(plain(x.rookie), { a: 2023 });
   const rows = E.laStatRows([log], { 2025: x }, { table: 'rec', weeksIn: l => new Set(l.weeks) });
   assert.deepEqual(plain(rows).map(r => r.exp), [3, null]);
+});
+
+const xfpSrc = import('../src/nfl-xfp.js');
+test('expected stats: matched like the extra file, touchdowns taken out of first downs from 2019 on', async () => {
+  const { buildXfp, XFP_COLS } = await xfpSrc;
+  const run = async season => buildXfp({ ...await splitLog(2025, [[1, 'a', 'A', { rec_tgt: 4, rec: 2, rec_yd: 30 }], [1, 'b', 'A', { rec_tgt: 1 }]]), season },
+    [{ id: 'g', name: 'a', team: 'A', week: 1, att: 0, car: 0, tgt: 4, rec: 2, yds: 30, x: { rec: 2.5, rec_yd: 33, rec_td: 0.4, rec_fd: 1.9 } }]);
+  const at = (o, k) => o.xfp.rows[0][2 + XFP_COLS.indexOf(k)], now = await run(2025);
+  assert.equal(now.missed, 1); assert.equal(now.xfp.rows.length, 1);
+  assert.equal(at(now, 'rec'), 2.5); assert.equal(at(now, 'rec_fd'), 1.5); assert.equal(at(await run(2018), 'rec_fd'), 1.9);
+});
+test('expected points: priced in the league, premiums by position, attempts as they were', () => {
+  const x = { rec: 5, rec_yd: 50, rec_td: 0.5, rec_fd: 2, rush_fd: 1, pass_fd: 9, pass_cmp: 20 };
+  near(E.laExpected(x, { rec_tgt: 8 }, 'WR', { rec: 1, rec_yd: 0.1, rec_td: 6, bonus_rec_te: 0.5, fum_lost: -2 }), 13);
+  near(E.laExpected(x, { rec_tgt: 8 }, 'TE', { rec: 1, rec_yd: 0.1, rec_td: 6, bonus_rec_te: 0.5 }), 15.5);
+  near(E.laExpected(x, {}, 'WR', { bonus_fd_wr: 1 }), 3); near(E.laExpected(x, {}, 'QB', { bonus_fd_qb: 1 }), 10);
+  near(E.laExpected(x, { pass_att: 30 }, 'QB', { pass_inc: -1, pass_att: 0.1 }), -7);
+});
+test('xPPG: a game without touches is zero, one the file lacks is left out of xPPG and the gap', async () => {
+  const log = await splitLog(2025, [[1, 'a', 'A', { rec_tgt: 4, rec_yd: 100 }], [2, 'a', 'A', { rec_tgt: 4, rec_yd: 20 }], [3, 'a', 'A', { fum_lost: 1 }]]);
+  const file = { 2025: { weeks: [1, 2, 3], cols: ['rec_yd'], rows: [['a', 1, 60]] } }, by = (weeks, xfps = file) => { const r = E.laStatRows([log], {}, { table: 'rec', weeksIn: () => new Set(weeks), scoring: { rec_yd: 0.1, fum_lost: -2 }, xfps })[0]; return k => statOf(r, 'rec', k); };
+  assert.equal(by([1, 3])('ppg'), 4); assert.equal(by([1, 3])('xppg'), 3); assert.equal(by([1, 3])('fpoe'), 1);      // (10 − 2) / 2, (6 + 0) / 2
+  assert.equal(by([1, 2])('ppg'), 6); assert.equal(by([1, 2])('xppg'), 6); assert.equal(by([1, 2])('fpoe'), 4);      // week 2 is unknown
+  assert.equal(by([1], {})('xppg'), null); assert.equal(by([1], {})('ppg'), 10);
 });

@@ -12,6 +12,7 @@
 //                                 (0 = active, no snaps). Player splits' teammates
 //   GET /api/nfl/games?season=    kickoff times and coaches, one row a team a game (nfl-games.js)
 //   GET /api/nfl/extra?season=    what nflverse adds: air yards, first downs… (nfl-extra.js)
+//   GET /api/nfl/xfp?season=      expected stats, priced in the browser (nfl-xfp.js)
 //
 // Fantasy scoring is a dot product over these stats, so one file prices every
 // league in the browser. A finished season never changes and is built once; the
@@ -19,6 +20,7 @@
 
 import { pullExtra } from './nfl-extra.js';
 import { pullGames } from './nfl-games.js';
+import { pullXfp } from './nfl-xfp.js';
 
 // Every response is the same for every caller, so any site may read it.
 export const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, OPTIONS' };
@@ -39,7 +41,7 @@ const DROP = /^(pos_rank|rank_|pts_|tm_|gms|idp_|anytime|first_td|cmp_pct|penalt
 
 // The file versions. Bump one when its contents change, with LA_FILE_V in
 // league-analytics.js (browsers keep a past season for a month).
-const FILE_V = { log: 3, defense: 1, other: 1, extra: 4, line: 1, games: 1 };
+const FILE_V = { log: 3, defense: 1, other: 1, extra: 4, line: 1, games: 1, xfp: 1 };
 const fileKey = (kind, season) => `nfl_${kind}_v${FILE_V[kind]}_${season}`;
 
 const OTHER_POS = { K: 'K', DEF: 'DEF', DL: 'DL', DE: 'DL', DT: 'DL', NT: 'DL', LB: 'LB', ILB: 'LB', OLB: 'LB', MLB: 'LB', DB: 'DB', CB: 'DB', S: 'DB', SS: 'DB', FS: 'DB' };
@@ -172,11 +174,13 @@ async function build(env, season, through, set) {
 
 // A browser's miss builds it once; after that only the daily job does, so a week
 // nflverse hasn't posted yet doesn't send every visitor back for 25 MB.
-async function buildExtraFile(env, season, through) {
+const buildExtraFile = (env, season, through) => buildBeside(env, season, through, 'extra', pullExtra);
+const buildXfpFile = (env, season, through) => buildBeside(env, season, through, 'xfp', pullXfp);
+async function buildBeside(env, season, through, kind, pull) {
   const kept = await env.SLEEPER_KV.getWithMetadata(fileKey('log', season), 'text');
   const log = JSON.parse(kept.value && kept.metadata?.through >= through ? kept.value : (await build(env, season, through, SKILL)).log);
-  const body = JSON.stringify(await pullExtra(log));
-  await env.SLEEPER_KV.put(fileKey('extra', season), body, { metadata: { through } });
+  const body = JSON.stringify(await pull(log));
+  await env.SLEEPER_KV.put(fileKey(kind, season), body, { metadata: { through } });
   return body;
 }
 
@@ -195,13 +199,14 @@ export async function rebuildNflLog(env) {
     await build(env, season, through, LINE).catch(e => console.error('[nfl line] failed:', e.message));
     await buildGamesFile(env, season, through).catch(e => console.error('[nfl games] failed:', e.message));
     await buildExtraFile(env, season, through).catch(e => console.error('[nfl extra] failed:', e.message));
+    await buildXfpFile(env, season, through).catch(e => console.error('[nfl xfp] failed:', e.message));
   }
   return { season, through };
 }
 
 export async function handleNflLog(env, url) {
   const kind = url.pathname.replace('/api/nfl/', '');
-  if (!['log', 'defense', 'other', 'extra', 'line', 'games'].includes(kind)) return new Response('Not found', { status: 404, headers: CORS });
+  if (!['log', 'defense', 'other', 'extra', 'line', 'games', 'xfp'].includes(kind)) return new Response('Not found', { status: 404, headers: CORS });
   const season = Number(url.searchParams.get('season'));
   try {
     let state = await env.SLEEPER_KV.get('nfl_log_state', 'json');
@@ -216,9 +221,10 @@ export async function handleNflLog(env, url) {
     const cache = cacheFor(season < Number(state.season) ? PAST_BROWSER : LIVE_BROWSER);
     if (!through) return jsonBody(JSON.stringify({ season, weeks: [], keys: [], players: {}, rows: [] }), cache);
     const hit = await env.SLEEPER_KV.getWithMetadata(fileKey(kind, season), 'text');
-    if (hit.value && (kind === 'extra' || kind === 'games' || hit.metadata?.through >= through)) return jsonBody(hit.value, { 'X-Cache': 'HIT', ...cache });
+    if (hit.value && (kind === 'extra' || kind === 'games' || kind === 'xfp' || hit.metadata?.through >= through)) return jsonBody(hit.value, { 'X-Cache': 'HIT', ...cache });
     try {
       if (kind === 'games') return jsonBody(await buildGamesFile(env, season, through), { 'X-Cache': 'MISS', ...cache });
+      if (kind === 'xfp') return jsonBody(await buildXfpFile(env, season, through), { 'X-Cache': 'MISS', ...cache });
       if (kind === 'extra') return jsonBody(await buildExtraFile(env, season, through), { 'X-Cache': 'MISS', ...cache });
       return jsonBody((await build(env, season, through, { other: OTHER, line: LINE }[kind] || SKILL))[kind], { 'X-Cache': 'MISS', ...cache });
     } catch (e) {

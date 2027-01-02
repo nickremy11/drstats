@@ -61,6 +61,16 @@ function laScore(row, from, keys, pos, scoring) {
   return pts;
 }
 
+// His expected stats in a game (src/nfl-xfp.js), priced the same way. Attempts, carries and
+// targets are the real ones. Fumbles, sacks and yardage bonuses have no expected
+// version, so they only ever show in the points he scored. `s`: his real line.
+function laExpected(x, s, pos, scoring) {
+  const e = { ...x, pass_att: s.pass_att || 0, rush_att: s.rush_att || 0, rec_tgt: s.rec_tgt || 0, pass_inc: Math.max(0, (s.pass_att || 0) - (x.pass_cmp || 0)) }, p = pos.toLowerCase();
+  e['bonus_rec_' + p] = x.rec || 0;
+  e['bonus_fd_' + p] = (x.rush_fd || 0) + ((pos === 'QB' ? x.pass_fd : x.rec_fd) || 0);
+  return Object.entries(e).reduce((t, [k, v]) => t + v * (scoring[k] || 0), 0);
+}
+
 // {slot: count} in fill order. Bench, K, D/ST and IDP slots drop out.
 function laSlots(rosterPositions) {
   const n = {};
@@ -427,11 +437,14 @@ const teamsOf = games => new Set(games.filter(g => g.played).map(g => g.team)).s
 // table: 'pass' | 'rush' | 'rec', who did any of it. pos: ['WR', 'TE'], or null for everyone. pids: only these players.
 const LA_ST_MIN = { pass: 'pass_att', rush: 'rush_att', rec: 'rec_tgt' };
 // exp: the year of his career that season was, 1 = rookie, null if unknown.
-function laStatRows(logs, extras, { table, pos = null, team = '', pids = [], weeksIn }) {
+// scoring + xfps ({season: file}): points a game and expected points a game, if both are given.
+function laStatRows(logs, extras, { table, pos = null, team = '', pids = [], weeksIn, scoring = null, xfps = {} }) {
   const out = [], rookie = Object.assign({}, ...Object.values(extras).map(f => f?.rookie));
   for (const log of logs) {
     const ix = laSplitIndex(log), weeks = weeksIn(log), more = {}, file = extras[log.season], full = log.weeks.every(w => weeks.has(w));
     for (const r of file?.rows || []) more[r[0] + '|' + r[1]] = Object.fromEntries(file.cols.map((c, i) => [c, r[i + 2] || 0]));
+    const xf = scoring && xfps[log.season], xWeeks = new Set(xf?.weeks), exp = {};
+    for (const r of xf?.rows || []) exp[r[0] + '|' + r[1]] = Object.fromEntries(xf.cols.map((c, i) => [c, r[i + 2] || 0]));
     for (const id of pids.length ? pids : Object.keys(ix.by)) {
       const [name, p] = log.players[id] || [];
       if (!p || (pos && !pos.includes(p))) continue;
@@ -446,6 +459,12 @@ function laStatRows(logs, extras, { table, pos = null, team = '', pids = [], wee
         for (let i = 4; i < x.row.length; i += 2) s[log.keys[x.row[i]]] = x.row[i + 1];
         for (const [k, v] of Object.entries(s)) add(k, v);
         add('teamTgt', ix.tgt[x.w + x.team]); add('teamAtt', ix.att[x.w + x.team]);
+        if (scoring) {
+          const pts = laScore(x.row, 4, log.keys, p, scoring), xs = exp[id + '|' + x.w];
+          add('fpGames', 1); add('fp', pts);
+          // No touches is an expected zero; touches the file doesn't have are unknown.
+          if (xs || (xWeeks.has(x.w) && !(s.pass_att || s.rush_att || s.rec_tgt))) { add('xfGames', 1); add('xf', xs ? laExpected(xs, s, p, scoring) : 0); add('xfReal', pts); }
+        }
         if (!e) continue;
         for (const [k, v] of Object.entries(e)) add('x.' + k, v);
         if (!s.rush_yac) add('rush_yac', e.yac);
@@ -469,6 +488,12 @@ const laTotX = (key, group, label, tip, stat) => ({ key, group, label, tip, dp: 
 const LA_1D = ' (touchdowns count, as in the official stats)';
 // Counts first, then rates: the owner's route columns go between the two groups.
 const LA_REC_RATES = 'Receiving rates';
+const LA_FP = 'Fantasy';
+const LA_ST_FP = [
+  laRate('ppg', LA_FP, 'PPG', 'Fantasy points per game in the scoring chosen above. Everything he did counts, whichever table this is', 'fp', 'fpGames', 1),
+  laRate('xppg', LA_FP, 'xPPG', 'Expected fantasy points per game: what an average player would score on the same throws and carries, in the scoring chosen above', 'xf', 'xfGames', 1),
+  { key: 'fpoe', group: LA_FP, label: 'vs xPPG', tip: 'Points per game above or below expected. Below means the usage was worth more than he got from it', dp: 1, sign: true,
+    f: t => t.xfGames ? (t.xfReal - t.xf) / t.xfGames : null, n: t => t.xfGames || 0 }];
 const LA_ST_REC = [
   laTot('tgt', 'Receiving', 'Tgt', 'Targets', 'rec_tgt'), laRate('share', 'Receiving', 'Tgt %', "Target share: his part of the team's targets in the games he played", 'rec_tgt', 'teamTgt', 1, true),
   laTot('rec', 'Receiving', 'Rec', 'Receptions', 'rec'), laTot('recy', 'Receiving', 'Yds', 'Receiving yards', 'rec_yd'),
@@ -483,20 +508,20 @@ const LA_RYOE = 'Rush yards over expected (NFL Next Gen Stats): what he gained b
 // One table per kind of play, whatever his position. Routes, slot rate and evaded tackles
 // are private: pages/private-stats.js adds them for the owner.
 const LA_STATS = {
-  pass: [laTot('att', 'Passing', 'Att', 'Pass attempts', 'pass_att'), laTot('cmp', 'Passing', 'Cmp', 'Completions', 'pass_cmp'), laRate('cmpp', 'Passing', 'Cmp %', 'Completion percentage', 'pass_cmp', 'pass_att', 1, true),
+  pass: [...LA_ST_FP, laTot('att', 'Passing', 'Att', 'Pass attempts', 'pass_att'), laTot('cmp', 'Passing', 'Cmp', 'Completions', 'pass_cmp'), laRate('cmpp', 'Passing', 'Cmp %', 'Completion percentage', 'pass_cmp', 'pass_att', 1, true),
     laTot('py', 'Passing', 'Yds', 'Passing yards', 'pass_yd'), laTot('ptd', 'Passing', 'TD', 'Passing touchdowns', 'pass_td'), laRate('tdp', 'Passing', 'TD %', 'Touchdowns per attempt', 'pass_td', 'pass_att', 1, true),
     laTot('pint', 'Passing', 'INT', 'Interceptions', 'pass_int'), laRate('intp', 'Passing', 'INT %', 'Interceptions per attempt', 'pass_int', 'pass_att', 1, true),
     laTotX('pass1d', 'Passing', '1D', 'Passing first downs' + LA_1D, 'fdPass'), laRate('ypa', 'Passing', 'Y/A', 'Yards per attempt', 'pass_yd', 'pass_att', 1), laRate('padot', 'Passing', 'ADOT', 'Average depth of target: air yards per attempt, caught or not', 'x.passAir', 'xAtt', 1),
     { ...laRate('cpoe', 'Passing', 'CPOE', 'Completion percentage over expected: how much more often his passes are caught than passes of the same difficulty', 'x.cpoe', 'x.cpoeN', 1), sign: true },
     laRate('sackp', 'Passing', 'Sack %', 'Sacks per dropback (attempts + sacks + scrambles)', 'xSack', 'xDrop', 1, true),
     laRate('scr', 'Passing', 'Scr %', 'Scrambles per dropback (attempts + sacks + scrambles)', 'x.scr', 'xDrop', 1, true), LA_ST_FUM],
-  rush: [laTot('ra', 'Rushing', 'Att', 'Rush attempts', 'rush_att'), laTot('ry', 'Rushing', 'Yds', 'Rush yards', 'rush_yd'),
+  rush: [...LA_ST_FP, laTot('ra', 'Rushing', 'Att', 'Rush attempts', 'rush_att'), laTot('ry', 'Rushing', 'Yds', 'Rush yards', 'rush_yd'),
     laRate('ypc', 'Rushing', 'Y/C', 'Yards per carry', 'rush_yd', 'rush_att', 1), laTot('rtd', 'Rushing', 'TD', 'Rushing touchdowns', 'rush_td'),
     laTotX('rush1d', 'Rushing', '1D', 'Rushing first downs' + LA_1D, 'fdRush'), laTotX('rza', 'Rushing', 'RZ Att', 'Red zone carries: from the 20-yard line or closer', 'rzRush'),
     laTotX('run10', 'Rushing', '10+ yd runs', 'Runs that gained 10 yards or more, scrambles included', 'run10'), laRate('yco', 'Rushing', 'YCo/C', 'Yards after contact per carry', 'rush_yac', 'rush_att', 1),
     { key: 'ryoe', group: 'Rushing', label: 'RYOE', tip: LA_RYOE, dp: 0, sign: true, f: t => t['x.ryoeAtt'] ? t['x.ryoe'] : null },
     { ...laRate('ryoec', 'Rushing', 'RYOE/C', LA_RYOE + ', per carry', 'x.ryoe', 'x.ryoeAtt', 2), sign: true }, LA_ST_FUM],
-  rec: [...LA_ST_REC, LA_ST_FUM],
+  rec: [...LA_ST_FP, ...LA_ST_REC, LA_ST_FUM],
 };
 // The number as the table shows it, for filters and the cell itself.
 const laStatVal = (col, t) => { const v = col.f(t); return v == null ? null : Number(v.toFixed(col.dp)); };
@@ -505,7 +530,7 @@ const laStatVal = (col, t) => { const v = col.f(t); return v == null ? null : Nu
 // The stat files sit beside this script, whichever site is loading it.
 const LA_API = typeof document !== 'undefined' && document.currentScript?.src
   ? new URL('/api', document.currentScript.src).href : 'https://drstats.ffhistorian.com/api';
-const LA_FILES = {}, LA_FILE_V = { log: 3, defense: 1, other: 1, extra: 4, line: 1, games: 1 };   // matches FILE_V in src/nfl-log.js
+const LA_FILES = {}, LA_FILE_V = { log: 3, defense: 1, other: 1, extra: 4, line: 1, games: 1, xfp: 1 };   // matches FILE_V in src/nfl-log.js
 function laFetch(kind, season) {
   const k = kind + season;
   return LA_FILES[k] ||= fetch(`${LA_API}/nfl/${kind}?season=${season}&v=${LA_FILE_V[kind]}`)

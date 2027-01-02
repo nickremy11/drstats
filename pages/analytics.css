@@ -78,7 +78,7 @@
 .spl-off { opacity: 0.5; }
 .spl-picks { align-self: flex-end; } .spl-picks small { font-size: 0.75rem; opacity: 0.85; }
 /* Player stats (player-stats.js) */
-.stp-dd { position: relative; }
+.stp-dd { position: relative; } .stp-fp { max-width: 190px; }
 .stp-dd-btn { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; } .stp-dd-btn span { max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stp-dd-box { position: absolute; top: 100%; left: 0; z-index: 20; width: max-content; max-width: 370px; margin-top: 4px; padding: 12px; background: var(--card); border: 1.5px solid var(--edge); border-radius: 8px; box-shadow: 0 10px 26px rgba(0,0,0,0.25); }
 .stp-dd-one { margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(var(--tint),0.2); } .stp-dd-one .lm-pill { min-width: 46px; text-align: center; }
